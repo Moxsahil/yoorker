@@ -27,7 +27,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { BootSplash } from "@/components/yoorker/boot-splash";
 import { sectionFor, useAccess } from "@/lib/access";
 import { api } from "@/lib/api";
-import { demoBookings } from "@/lib/demo-data";
+import { useBookingCalendar } from "@/lib/bookings";
 import { useCurrentVenue, useMe, useVenueChoice } from "@/lib/session";
 import { todayAt } from "@/lib/yoorker";
 
@@ -109,7 +109,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   const me = useMe();
   const client = useQueryClient();
   const router = useRouter();
-  const { venue, venues, courts } = useCurrentVenue();
+  const { venue, venues } = useCurrentVenue();
   const choose = useVenueChoice((state) => state.choose);
   const [notifications, setNotifications] = useState(SAMPLE_NOTIFICATIONS);
   const { nav, secondary } = useAllowedNav();
@@ -153,15 +153,11 @@ function Frame({ children }: { children: React.ReactNode }) {
       onSignOut: signOut,
     },
   };
-  const today = todayAt();
-  const todaysBookings = useMemo(
-    () =>
-      demoBookings(
-        today,
-        courts.map((c) => c.name),
-      ).filter((b) => b.date === today && b.booking === "CONFIRMED").length,
-    [courts, today],
-  );
+  const today = todayAt(venue?.timezone);
+  const todaysDesk = useBookingCalendar(venue?.id, today, 1);
+  const todaysBookings =
+    todaysDesk.data?.bookings.filter((b) => b.status === "CONFIRMED" || b.status === "HELD")
+      .length ?? 0;
 
   return (
     <AppShell

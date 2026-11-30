@@ -1,25 +1,33 @@
-import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, PhoneIcon } from "lucide-react";
+import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area";
+import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ScrollBar } from "@/components/ui/scroll-area";
+import { Spinner } from "@/components/ui/spinner";
 import { Segmented } from "@/kit/ui-patterns/segmented";
-import { StatusBadge } from "@/kit/ui-patterns/status-badge";
 import { Widget, WidgetHeader } from "@/kit/widgets/widget";
-import type { BookingLabel, DemoBooking } from "@/lib/demo-data";
 import { addDays } from "@/lib/period";
 import { cn } from "@/lib/utils";
-import { dayLabel, inr, lengthLabel } from "@/lib/yoorker";
+import {
+  REASON_LABEL,
+  lengthLabel,
+  type BookingCalendar,
+  type BookingStatus,
+  type DeskBlock,
+  type DeskBooking,
+} from "@/lib/yoorker";
 
-import { BOOKING, PAYMENT } from "./booking-labels";
+import { BOOKING } from "./booking-labels";
 
-type Mode = "week" | "day";
+export type CalendarMode = "week" | "day";
 
-const START_HOUR = 6;
-const END_HOUR = 25;
+const START_HOUR = 5;
+const END_HOUR = 26;
 const HOURS = Array.from({ length: END_HOUR - START_HOUR }, (_, i) => START_HOUR + i);
 
-const BLOCK: Record<BookingLabel, string> = {
+const BLOCK: Record<BookingStatus, string> = {
+  HELD: "border-dashed border-warning/70 bg-[color-mix(in_oklch,var(--color-warning)_10%,var(--color-card))] hover:bg-[color-mix(in_oklch,var(--color-warning)_18%,var(--color-card))]",
   CONFIRMED:
     "border-primary/45 bg-[color-mix(in_oklch,var(--color-primary)_15%,var(--color-card))] hover:bg-[color-mix(in_oklch,var(--color-primary)_25%,var(--color-card))]",
   COMPLETED:
@@ -29,16 +37,23 @@ const BLOCK: Record<BookingLabel, string> = {
     "border-destructive/45 bg-[color-mix(in_oklch,var(--color-destructive)_12%,var(--color-card))] hover:bg-[color-mix(in_oklch,var(--color-destructive)_20%,var(--color-card))]",
 };
 
-const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+const HATCH =
+  "bg-[repeating-linear-gradient(135deg,var(--color-muted)_0_6px,transparent_6px_12px)] border-border";
 
-const endOf = (b: DemoBooking) => {
-  const end = minutesOf(b.start) + b.minutes;
-  return `${String(Math.floor(end / 60) % 24).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
-};
+/** Minutes since 1970-01-01 00:00 on the venue's wall clock, so overnight times just add up. */
+const wallMinutes = (date: string, time = "00:00") =>
+  Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)) / 60_000 +
+  Number(time.slice(0, 2)) * 60 +
+  Number(time.slice(3, 5));
 
 const hourLabel = (hour: number) => {
   const h = hour % 24;
   return `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
+};
+
+const clock12 = (time: string) => {
+  const h = Number(time.slice(0, 2));
+  return `${h % 12 || 12}:${time.slice(3, 5)} ${h < 12 ? "AM" : "PM"}`;
 };
 
 const shortName = (court: string) =>
@@ -47,173 +62,198 @@ const shortName = (court: string) =>
     .map((word) => (/^\d+$/.test(word) ? word : word[0]!.toUpperCase()))
     .join("");
 
-const mondayOf = (date: string) =>
+export const mondayOf = (date: string) =>
   addDays(date, -((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7));
 
 const fmt = (date: string, opts: Intl.DateTimeFormatOptions) =>
-  new Date(`${date}T12:00:00Z`).toLocaleDateString("en-IN", {
-    ...opts,
-    timeZone: "UTC",
-  });
+  new Date(`${date}T12:00:00Z`).toLocaleDateString("en-IN", { ...opts, timeZone: "UTC" });
 
-function useIstMinutes() {
-  const read = () => {
-    const [h, m] = new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Asia/Kolkata",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    })
-      .format(new Date())
-      .split(":")
-      .map(Number);
-    return h! * 60 + m!;
-  };
-  const [now, setNow] = useState(read);
+function readWallNow(timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const get = (type: string) => parts.find((p) => p.type === type)!.value;
+  return wallMinutes(
+    `${get("year")}-${get("month")}-${get("day")}`,
+    `${get("hour")}:${get("minute")}`,
+  );
+}
+
+function useWallNow(timeZone: string) {
+  const [now, setNow] = useState(() => readWallNow(timeZone));
   useEffect(() => {
-    const id = setInterval(() => setNow(read()), 60_000);
+    const id = setInterval(() => setNow(readWallNow(timeZone)), 30_000);
     return () => clearInterval(id);
-  }, []);
+  }, [timeZone]);
   return now;
+}
+
+interface Placed {
+  top: number;
+  height: number;
+  clippedTop: boolean;
+}
+
+function place(day: string, start: number, end: number, hourPx: number): Placed | null {
+  const windowStart = wallMinutes(day) + START_HOUR * 60;
+  const windowEnd = wallMinutes(day) + END_HOUR * 60;
+  const from = Math.max(start, windowStart);
+  const to = Math.min(end, windowEnd);
+  if (to <= from) return null;
+  return {
+    top: ((from - windowStart) / 60) * hourPx,
+    height: ((to - from) / 60) * hourPx,
+    clippedTop: start < windowStart,
+  };
 }
 
 function BookingBlock({
   booking,
-  hourPx,
+  spot,
+  lane,
+  lanes,
+  compact,
+  onOpen,
+}: {
+  booking: DeskBooking;
+  spot: Placed;
+  lane: number;
+  lanes: number;
+  compact: boolean;
+  onOpen: (booking: DeskBooking) => void;
+}) {
+  const name = booking.player.name ?? "Player";
+  const unpaid = booking.paymentStatus === "NOT_PAID" && booking.status !== "HELD";
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(booking)}
+      aria-label={`${name}, ${booking.courtName}, ${clock12(booking.start)} to ${clock12(booking.end)}, ${BOOKING[booking.status].label}`}
+      className={cn(
+        "absolute z-[1] flex flex-col overflow-hidden rounded-md border px-1.5 py-1 text-start text-xs leading-tight transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        BLOCK[booking.status],
+      )}
+      style={{
+        top: spot.top + 1,
+        height: Math.max(spot.height - 2, 18),
+        left: `calc(${(lane / lanes) * 100}% + 2px)`,
+        width: `calc(${100 / lanes}% - 4px)`,
+      }}
+    >
+      {unpaid && (
+        <span className="absolute end-1 top-1 size-1.5 rounded-full bg-warning" aria-hidden />
+      )}
+      <span className="truncate pe-2 font-mono text-[10px] text-muted-foreground tabular-nums">
+        {spot.clippedTop ? "↑ " : ""}
+        {compact ? clock12(booking.start).split(" ")[0] : clock12(booking.start)}
+      </span>
+      <span className="truncate font-medium">{compact ? name.split(" ")[0] : name}</span>
+      {!compact && (
+        <span className="mt-0.5 truncate text-muted-foreground">
+          {clock12(booking.start)}–{clock12(booking.end)} · {lengthLabel(booking.minutes)}
+          {booking.status === "HELD" ? " · being booked" : ""}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function BlockStripe({
+  block,
+  spot,
   lane,
   lanes,
   compact,
 }: {
-  booking: DemoBooking;
-  hourPx: number;
+  block: DeskBlock;
+  spot: Placed;
   lane: number;
   lanes: number;
   compact: boolean;
 }) {
-  const start = minutesOf(booking.start);
-  const visible = Math.min(booking.minutes, END_HOUR * 60 - start);
-  const unpaid = booking.payment === "NOT_PAID";
+  const label = REASON_LABEL[block.reason];
   return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            className={cn(
-              "absolute z-[1] flex flex-col overflow-hidden rounded-md border px-1.5 py-1 text-start text-xs leading-tight transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-              BLOCK[booking.booking],
-            )}
-            style={{
-              top: ((start - START_HOUR * 60) / 60) * hourPx + 1,
-              height: (visible / 60) * hourPx - 2,
-              left: `calc(${(lane / lanes) * 100}% + 2px)`,
-              width: `calc(${100 / lanes}% - 4px)`,
-            }}
-          />
-        }
-      >
-        {unpaid && (
-          <span
-            className="absolute end-1 top-1 size-1.5 rounded-full bg-warning"
-            aria-label="Not paid"
-          />
-        )}
-        <span className="truncate pe-2 font-mono text-[10px] text-muted-foreground tabular-nums">
-          {booking.start}
-        </span>
-        <span className="truncate font-medium">
-          {compact ? booking.customer.split(" ")[0] : booking.customer}
-        </span>
-        {!compact && (
-          <span className="mt-0.5 truncate text-muted-foreground">
-            {booking.start}–{endOf(booking)} · {lengthLabel(booking.minutes)}
-          </span>
-        )}
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 gap-3 p-4">
-        <div className="flex flex-col gap-0.5">
-          <span className="font-medium">{booking.customer}</span>
-          <span className="font-mono text-xs text-muted-foreground">{booking.id}</span>
-        </div>
-        <dl className="grid grid-cols-[5rem_1fr] gap-x-3 gap-y-2 text-sm">
-          <dt className="text-muted-foreground">Court</dt>
-          <dd>{booking.court}</dd>
-          <dt className="text-muted-foreground">Date</dt>
-          <dd>{dayLabel(booking.date)}</dd>
-          <dt className="text-muted-foreground">Time</dt>
-          <dd className="font-mono tabular-nums">
-            {booking.start}–{endOf(booking)}{" "}
-            <span className="font-sans text-muted-foreground">
-              · {lengthLabel(booking.minutes)}
-            </span>
-          </dd>
-          <dt className="text-muted-foreground">Contact</dt>
-          <dd>
-            <a
-              href={`tel:${booking.phone.replace(/\s/g, "")}`}
-              className="inline-flex items-center gap-1.5 font-mono tabular-nums hover:text-primary hover:underline"
-            >
-              <PhoneIcon className="size-3.5" />
-              {booking.phone}
-            </a>
-          </dd>
-          <dt className="text-muted-foreground">Source</dt>
-          <dd>{booking.source === "WALK_IN" ? "Walk-in" : "Online"}</dd>
-          <dt className="text-muted-foreground">Amount</dt>
-          <dd className="font-mono tabular-nums">{inr(booking.pricePaise)}</dd>
-        </dl>
-        <div className="flex gap-2 border-t pt-3">
-          <StatusBadge tone={BOOKING[booking.booking].tone}>
-            {BOOKING[booking.booking].label}
-          </StatusBadge>
-          <StatusBadge tone={PAYMENT[booking.payment].tone}>
-            {PAYMENT[booking.payment].label}
-          </StatusBadge>
-        </div>
-      </PopoverContent>
-    </Popover>
+    <div
+      title={`${label}${block.note ? `: ${block.note}` : ""}, ${clock12(block.from.slice(11))}–${clock12(block.to.slice(11))}`}
+      className={cn(
+        "absolute z-0 overflow-hidden rounded-md border px-1.5 py-1 text-[11px] text-muted-foreground",
+        HATCH,
+      )}
+      style={{
+        top: spot.top + 1,
+        height: Math.max(spot.height - 2, 14),
+        left: `calc(${(lane / lanes) * 100}% + 2px)`,
+        width: `calc(${100 / lanes}% - 4px)`,
+      }}
+    >
+      {!compact && <span className="font-medium">{label}</span>}
+    </div>
   );
 }
 
 export function BookingsCalendar({
-  bookings,
-  courts,
+  data,
+  loading,
+  mode,
+  anchor,
   today,
+  onMode,
+  onAnchor,
+  onOpen,
 }: {
-  bookings: DemoBooking[];
-  courts: string[];
+  data: BookingCalendar | undefined;
+  loading: boolean;
+  mode: CalendarMode;
+  anchor: string;
   today: string;
+  onMode: (mode: CalendarMode) => void;
+  onAnchor: (date: string) => void;
+  onOpen: (booking: DeskBooking) => void;
 }) {
-  const [mode, setMode] = useState<Mode>("week");
-  const [anchor, setAnchor] = useState(today);
-  const now = useIstMinutes();
+  const now = useWallNow(data?.timezone ?? "Asia/Kolkata");
   const scroller = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = 9 * (mode === "week" ? 48 : 64);
-  }, [mode]);
-
   const hourPx = mode === "week" ? 48 : 64;
+
+  const ready = Boolean(data);
+  useEffect(() => {
+    if (!ready || !scroller.current) return;
+    const todayShown = mode === "day" ? anchor === today : mondayOf(anchor) === mondayOf(today);
+    const nowHour = Math.floor((now % 1440) / 60);
+    const target = todayShown ? Math.max(START_HOUR, Math.min(nowHour - 2, 18)) : 8;
+    scroller.current.scrollTop = (target - START_HOUR) * hourPx;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- scroll once per view, not every minute
+  }, [ready, mode, hourPx, anchor, today]);
+
   const days =
     mode === "week" ? Array.from({ length: 7 }, (_, i) => addDays(mondayOf(anchor), i)) : [anchor];
   const step = mode === "week" ? 7 : 1;
   const title =
     mode === "week"
       ? `${fmt(days[0]!, { day: "numeric", month: "short" })} – ${fmt(days[6]!, { day: "numeric", month: "short", year: "numeric" })}`
-      : fmt(anchor, {
-          weekday: "long",
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-        });
-  const byDay = (date: string) => bookings.filter((b) => b.date === date);
-  const count = bookings.filter((b) => days.includes(b.date)).length;
-  const nowTop = now >= START_HOUR * 60 ? ((now - START_HOUR * 60) / 60) * hourPx : null;
+      : fmt(anchor, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+  const bookings = data?.bookings ?? [];
+  const blocks = data?.blocks ?? [];
+  const courts = (data?.courts ?? []).filter(
+    (c) => c.isActive || bookings.some((b) => b.courtId === c.id),
+  );
+  const laneOf = (courtId: string) =>
+    Math.max(
+      0,
+      courts.findIndex((c) => c.id === courtId),
+    );
+  const live = bookings.filter((b) => b.status !== "CANCELLED").length;
 
   const columns =
     mode === "week"
-      ? days.map((date) => ({ key: date, date, court: undefined }))
-      : courts.map((court) => ({ key: court, date: anchor, court }));
+      ? days.map((date) => ({ key: date, date, courtId: null as string | null, label: "" }))
+      : courts.map((c) => ({ key: c.id, date: anchor, courtId: c.id, label: c.name }));
 
   return (
     <Widget>
@@ -221,20 +261,23 @@ export function BookingsCalendar({
         title={
           <span className="flex flex-wrap items-center gap-2">
             {title}
-            <span className="text-sm font-normal text-muted-foreground">· {count} bookings</span>
+            <span className="text-sm font-normal text-muted-foreground">
+              · {live} {live === 1 ? "booking" : "bookings"}
+            </span>
+            {loading && <Spinner className="size-3.5 text-muted-foreground" />}
           </span>
         }
         icon={CalendarDaysIcon}
         action={
           <div className="me-2 flex flex-wrap items-center gap-2">
-            <Segmented<Mode>
+            <Segmented<CalendarMode>
               aria-label="Calendar range"
               className="w-auto shrink-0"
               value={mode}
-              onChange={setMode}
+              onChange={onMode}
               options={[
-                { value: "week", label: "Week" },
                 { value: "day", label: "Day" },
+                { value: "week", label: "Week" },
               ]}
             />
             <div className="flex items-center gap-1">
@@ -242,14 +285,14 @@ export function BookingsCalendar({
                 variant="outline"
                 size="icon-sm"
                 aria-label={mode === "week" ? "Previous week" : "Previous day"}
-                onClick={() => setAnchor((d) => addDays(d, -step))}
+                onClick={() => onAnchor(addDays(anchor, -step))}
               >
                 <ChevronLeftIcon />
               </Button>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setAnchor(today)}
+                onClick={() => onAnchor(today)}
                 disabled={days.includes(today)}
               >
                 Today
@@ -258,7 +301,7 @@ export function BookingsCalendar({
                 variant="outline"
                 size="icon-sm"
                 aria-label={mode === "week" ? "Next week" : "Next day"}
-                onClick={() => setAnchor((d) => addDays(d, step))}
+                onClick={() => onAnchor(addDays(anchor, step))}
               >
                 <ChevronRightIcon />
               </Button>
@@ -268,150 +311,201 @@ export function BookingsCalendar({
       />
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-(--card-spacing) text-xs text-muted-foreground">
-        {(Object.keys(BLOCK) as BookingLabel[]).map((label) => (
-          <span key={label} className="flex items-center gap-1.5">
-            <span className={cn("size-3 rounded-[3px] border", BLOCK[label].split(" hover:")[0])} />
-            {BOOKING[label].label}
+        {(Object.keys(BLOCK) as BookingStatus[]).map((status) => (
+          <span key={status} className="flex items-center gap-1.5">
+            <span
+              className={cn("size-3 rounded-[3px] border", BLOCK[status].split(" hover:")[0])}
+            />
+            {BOOKING[status].label}
           </span>
         ))}
+        <span className="flex items-center gap-1.5">
+          <span className={cn("size-3 rounded-[3px] border", HATCH)} />
+          Blocked
+        </span>
         <span className="flex items-center gap-1.5">
           <span className="size-1.5 rounded-full bg-warning" />
           Not paid
         </span>
-        {mode === "week" && (
+        {mode === "week" && courts.length > 1 && (
           <span className="ms-auto">
-            Lanes in each day: {courts.map((c) => `${shortName(c)} ${c}`).join(" · ")}
+            Lanes in each day: {courts.map((c) => `${shortName(c.name)} ${c.name}`).join(" · ")}
           </span>
         )}
       </div>
 
       <div className="px-(--card-spacing)">
-        <div ref={scroller} className="max-h-[640px] overflow-auto rounded-lg border">
-          <div
-            className="grid min-w-[52rem]"
-            style={{
-              gridTemplateColumns: `3.5rem repeat(${columns.length}, minmax(0, 1fr))`,
-            }}
-          >
-            <div className="sticky top-0 left-0 z-30 border-e border-b bg-card" />
-            {columns.map((col) => {
-              const isToday = col.date === today;
-              return (
-                <div
-                  key={col.key}
-                  className="sticky top-0 z-20 flex flex-col gap-1 border-b bg-card px-2 py-2 not-last:border-e"
-                >
-                  {col.court ? (
-                    <span className="text-sm font-medium">{col.court}</span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAnchor(col.date);
-                        setMode("day");
-                      }}
-                      className="flex items-baseline gap-1.5 rounded text-start hover:text-primary"
-                      title="Open this day"
+        {!data ? (
+          <div className="flex h-96 items-center justify-center rounded-lg border text-sm text-muted-foreground">
+            <Spinner className="me-2" /> Loading bookings…
+          </div>
+        ) : courts.length === 0 ? (
+          <div className="flex h-60 flex-col items-center justify-center gap-1 rounded-lg border text-center text-sm">
+            <span className="font-medium">No courts yet</span>
+            <span className="text-muted-foreground">
+              Add a court in Venues to see its bookings here.
+            </span>
+          </div>
+        ) : (
+          <ScrollAreaPrimitive.Root className="relative h-[min(640px,70vh)] overflow-hidden rounded-lg border">
+            <ScrollAreaPrimitive.Viewport
+              ref={scroller}
+              className="size-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              <div
+                className={cn("grid", mode === "week" ? "min-w-[52rem]" : "min-w-[36rem]")}
+                style={{
+                  gridTemplateColumns: `3.5rem repeat(${columns.length}, minmax(9rem, 1fr))`,
+                }}
+              >
+                <div className="sticky top-0 left-0 z-30 border-e border-b bg-card" />
+                {columns.map((col) => {
+                  const isToday = col.date === today;
+                  const count = bookings.filter(
+                    (b) =>
+                      b.status !== "CANCELLED" &&
+                      (col.courtId ? b.courtId === col.courtId : b.date === col.date),
+                  ).length;
+                  return (
+                    <div
+                      key={col.key}
+                      className="sticky top-0 z-20 flex flex-col gap-1 border-b bg-card px-2 py-2 not-last:border-e"
                     >
-                      <span className="text-xs text-muted-foreground uppercase">
-                        {fmt(col.date, { weekday: "short" })}
-                      </span>
-                      <span
-                        className={cn(
-                          "flex size-7 items-center justify-center rounded-full font-mono text-sm font-semibold tabular-nums",
-                          isToday && "bg-primary text-primary-foreground",
-                        )}
-                      >
-                        {fmt(col.date, { day: "numeric" })}
-                      </span>
-                    </button>
-                  )}
-                  {!col.court && (
-                    <span
-                      className="grid text-[10px] text-muted-foreground"
-                      style={{
-                        gridTemplateColumns: `repeat(${courts.length}, minmax(0, 1fr))`,
-                      }}
-                    >
-                      {courts.map((c) => (
-                        <span key={c} className="truncate text-center">
-                          {shortName(c)}
+                      {col.courtId ? (
+                        <span className="truncate text-sm font-medium">{col.label}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onAnchor(col.date);
+                            onMode("day");
+                          }}
+                          className="flex items-baseline gap-1.5 rounded text-start hover:text-primary"
+                          title="Open this day"
+                        >
+                          <span className="text-xs text-muted-foreground uppercase">
+                            {fmt(col.date, { weekday: "short" })}
+                          </span>
+                          <span
+                            className={cn(
+                              "flex size-7 items-center justify-center rounded-full font-mono text-sm font-semibold tabular-nums",
+                              isToday && "bg-primary text-primary-foreground",
+                            )}
+                          >
+                            {fmt(col.date, { day: "numeric" })}
+                          </span>
+                        </button>
+                      )}
+                      {!col.courtId && courts.length > 1 && (
+                        <span
+                          className="grid text-[10px] text-muted-foreground"
+                          style={{
+                            gridTemplateColumns: `repeat(${courts.length}, minmax(0, 1fr))`,
+                          }}
+                        >
+                          {courts.map((c) => (
+                            <span key={c.id} className="truncate text-center">
+                              {shortName(c.name)}
+                            </span>
+                          ))}
                         </span>
-                      ))}
-                    </span>
-                  )}
-                  {col.court && (
-                    <span className="text-xs text-muted-foreground">
-                      {byDay(col.date).filter((b) => b.court === col.court).length} bookings
-                    </span>
-                  )}
-                </div>
-              );
-            })}
+                      )}
+                      <span className="text-xs text-muted-foreground">
+                        {count} {count === 1 ? "booking" : "bookings"}
+                      </span>
+                    </div>
+                  );
+                })}
 
-            <div className="sticky left-0 z-10 border-e bg-card">
-              {days.includes(today) && nowTop !== null && (
-                <span
-                  className="absolute end-1 z-10 -translate-y-1/2 rounded bg-destructive px-1 py-px font-mono text-[10px] text-white tabular-nums"
-                  style={{ top: nowTop }}
-                >
-                  {String(Math.floor(now / 60)).padStart(2, "0")}:
-                  {String(now % 60).padStart(2, "0")}
-                </span>
-              )}
-              {HOURS.map((hour) => (
-                <div
-                  key={hour}
-                  className="relative border-t border-border/50 first:border-t-0"
-                  style={{ height: hourPx }}
-                >
-                  <span className="absolute top-1 end-2 font-mono text-[10px] text-muted-foreground tabular-nums">
-                    {hourLabel(hour)}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            {columns.map((col) => {
-              const list = byDay(col.date).filter((b) => !col.court || b.court === col.court);
-              const isToday = col.date === today;
-              return (
-                <div
-                  key={col.key}
-                  className={cn(
-                    "relative not-last:border-e",
-                    isToday && mode === "week" && "bg-primary/[0.03]",
-                  )}
-                >
+                <div className="sticky left-0 z-10 border-e bg-card">
                   {HOURS.map((hour) => (
                     <div
                       key={hour}
-                      className="border-t border-border/50 first:border-t-0"
+                      className="relative border-t border-border/50 first:border-t-0"
                       style={{ height: hourPx }}
-                    />
+                    >
+                      <span className="absolute top-1 end-2 font-mono text-[10px] text-muted-foreground tabular-nums">
+                        {hourLabel(hour)}
+                      </span>
+                    </div>
                   ))}
-                  {list.map((b) => (
-                    <BookingBlock
-                      key={b.id}
-                      booking={b}
-                      hourPx={hourPx}
-                      lane={col.court ? 0 : Math.max(0, courts.indexOf(b.court))}
-                      lanes={col.court ? 1 : Math.max(1, courts.length)}
-                      compact={!col.court}
-                    />
-                  ))}
-                  {isToday && nowTop !== null && (
-                    <span
-                      className="pointer-events-none absolute inset-x-0 z-0 h-px bg-destructive"
-                      style={{ top: nowTop }}
-                      aria-hidden
-                    ></span>
-                  )}
                 </div>
-              );
-            })}
-          </div>
-        </div>
+
+                {columns.map((col) => {
+                  const lanes = col.courtId ? 1 : Math.max(1, courts.length);
+                  const nowSpot = place(col.date, now, now + 1, hourPx);
+                  const isToday = col.date === today;
+                  return (
+                    <div
+                      key={col.key}
+                      className={cn(
+                        "relative not-last:border-e",
+                        isToday && mode === "week" && "bg-primary/[0.03]",
+                      )}
+                    >
+                      {HOURS.map((hour) => (
+                        <div
+                          key={hour}
+                          className="border-t border-border/50 first:border-t-0"
+                          style={{ height: hourPx }}
+                        />
+                      ))}
+                      {blocks
+                        .filter((b) => !col.courtId || b.courtId === col.courtId)
+                        .map((b) => {
+                          const spot = place(
+                            col.date,
+                            wallMinutes(b.from.slice(0, 10), b.from.slice(11)),
+                            wallMinutes(b.to.slice(0, 10), b.to.slice(11)),
+                            hourPx,
+                          );
+                          return spot ? (
+                            <BlockStripe
+                              key={`${b.id}-${col.key}`}
+                              block={b}
+                              spot={spot}
+                              lane={col.courtId ? 0 : laneOf(b.courtId)}
+                              lanes={lanes}
+                              compact={!col.courtId}
+                            />
+                          ) : null;
+                        })}
+                      {bookings
+                        .filter((b) => !col.courtId || b.courtId === col.courtId)
+                        .map((b) => {
+                          const start = wallMinutes(b.date, b.start);
+                          const spot = place(col.date, start, start + b.minutes, hourPx);
+                          return spot ? (
+                            <BookingBlock
+                              key={`${b.id}-${col.key}`}
+                              booking={b}
+                              spot={spot}
+                              lane={col.courtId ? 0 : laneOf(b.courtId)}
+                              lanes={lanes}
+                              compact={!col.courtId}
+                              onOpen={onOpen}
+                            />
+                          ) : null;
+                        })}
+                      {nowSpot && (
+                        <span
+                          className="pointer-events-none absolute inset-x-0 z-[2] h-0.5 bg-destructive"
+                          style={{ top: nowSpot.top }}
+                          aria-hidden
+                        >
+                          <span className="absolute -start-1 -top-[3px] size-2 rounded-full bg-destructive" />
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </ScrollAreaPrimitive.Viewport>
+            <ScrollBar />
+            <ScrollBar orientation="horizontal" />
+            <ScrollAreaPrimitive.Corner />
+          </ScrollAreaPrimitive.Root>
+        )}
       </div>
     </Widget>
   );
