@@ -6,6 +6,7 @@ export * from "./photos";
 export * from "./pricing";
 export * from "./schedule";
 export * from "./slots";
+export * from "./venue-page";
 export * from "./venues";
 
 import { z } from "zod";

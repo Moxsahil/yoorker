@@ -19,5 +19,6 @@ import { R2PhotoStorage } from "./r2-photo-storage";
       useFactory: (env: Env) => (env.R2 ? new R2PhotoStorage(env.R2) : new DisabledPhotoStorage()),
     },
   ],
+  exports: [PHOTO_STORAGE],
 })
 export class PhotosModule {}
