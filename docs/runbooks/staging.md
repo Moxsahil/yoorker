@@ -15,7 +15,8 @@ money.
 
 The API and the database are both in Singapore; the dashboard and website are served from
 Cloudflare's and Vercel's edge, including India. PRs get preview URLs on Pages and Vercel;
-previews cannot sign in, because only `https://staging-app.yoorker.com` is in `CORS_ORIGINS`.
+previews cannot sign in or load live slots, because only `https://staging-app.yoorker.com` and
+`https://staging.yoorker.com` are in `CORS_ORIGINS`.
 
 DNS records (Cloudflare):
 
@@ -46,10 +47,16 @@ It ends in `?sslmode=no-verify`: encrypted, but the certificate is not checked. 
 staging; production must verify it (see ADR-0006).
 
 Other Render variables: `NODE_ENV=production`, `NODE_VERSION=22`, `API_PORT=10000`,
-`CORS_ORIGINS=https://staging-app.yoorker.com`, `TRUST_PROXY_HOPS=1`, `LOG_LEVEL=info`,
+`CORS_ORIGINS=https://staging-app.yoorker.com,https://staging.yoorker.com`, `TRUST_PROXY_HOPS=1`, `LOG_LEVEL=info`,
 `SENTRY_ENVIRONMENT=staging`, `R2_ACCOUNT_ID=<Cloudflare account ID>`,
 `R2_PUBLIC_BUCKET=yoorker-staging-public`, `R2_PUBLIC_URL=https://staging-photos.yoorker.com`.
 `PHONE_OTP_ENABLED` is left unset, so phone OTP is off (ADR-0007).
+
+Vercel (`yoorker-web`) → Settings → Environment Variables, type **Config** (not Secret: `NEXT_PUBLIC_*`
+values are sent to the browser), for Production and Preview:
+`NEXT_PUBLIC_API_URL=https://staging-api.yoorker.com` and
+`NEXT_PUBLIC_SITE_URL=https://staging.yoorker.com`. They are baked in at build time, so redeploy
+after changing them.
 
 ## Errors (Sentry)
 

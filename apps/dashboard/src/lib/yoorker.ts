@@ -173,6 +173,62 @@ export interface CourtGrid {
   days: { date: string; cells: GridCell[] }[];
 }
 
+export type BookingStatus = "HELD" | "CONFIRMED" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
+export type PaymentStatus = "NOT_PAID" | "PAID" | "REFUNDED";
+export type BookingSource = "ONLINE" | "WALK_IN" | "PHONE";
+
+export interface DeskBooking {
+  id: string;
+  reference: string;
+  courtId: string;
+  courtName: string;
+  date: string;
+  start: string;
+  end: string;
+  startsAt: string;
+  endsAt: string;
+  minutes: number;
+  sport: Sport;
+  status: BookingStatus;
+  paymentStatus: PaymentStatus;
+  source: BookingSource;
+  holdExpiresAt: string | null;
+  player: { name: string | null; phone: string | null; phoneMasked: boolean };
+  pricePaise: number;
+  priceSource: "BOOKING_RULE" | "PACKAGE" | "HOURLY";
+  priceRuleName: string | null;
+  createdAt: string;
+  statusChangedAt: string;
+}
+
+export interface DeskBlock {
+  id: string;
+  courtId: string;
+  startsAt: string;
+  endsAt: string;
+  from: string;
+  to: string;
+  reason: BlockReason;
+  note: string | null;
+}
+
+export interface BookingCalendar {
+  venueId: string;
+  timezone: string;
+  from: string;
+  days: number;
+  courts: { id: string; name: string; sports: Sport[]; isActive: boolean }[];
+  bookings: DeskBooking[];
+  blocks: DeskBlock[];
+}
+
+export type BookingListView = "today" | "upcoming" | "past";
+
+export interface BookingList {
+  items: DeskBooking[];
+  nextCursor: string | null;
+}
+
 export const SPORT_LABEL: Record<Sport, string> = {
   FOOTBALL: "Football",
   CRICKET: "Cricket",

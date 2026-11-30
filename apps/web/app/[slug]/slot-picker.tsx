@@ -197,7 +197,7 @@ export function SlotPicker({
         {courts.length > 1 && (
           <>
             <div className="lbl">Choose a court</div>
-            <div className="hscroll" role="group" aria-label="Court">
+            <div className="hscroll courts" role="group" aria-label="Court">
               {courts.map((c) => (
                 <button
                   key={c.id}

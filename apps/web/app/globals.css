@@ -792,6 +792,14 @@ button:disabled {
   .sgrid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+  .courts {
+    flex-wrap: wrap;
+    margin: 0;
+    padding: 2px 0 4px;
+  }
+  .courts .courtc {
+    width: calc(50% - 5px);
+  }
   .vt {
     font-size: 2.5rem;
   }
