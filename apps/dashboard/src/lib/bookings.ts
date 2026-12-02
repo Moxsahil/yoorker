@@ -1,6 +1,7 @@
 import {
   keepPreviousData,
   useInfiniteQuery,
+  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -12,7 +13,12 @@ import type {
   BookingList,
   BookingListView,
   BookingStatus,
+  CustomerLookup,
+  DeskBooking,
+  DeskSlots,
+  NewDeskBooking,
   PaymentStatus,
+  Sport,
 } from "./yoorker";
 
 const retryServerErrors = (failures: number, error: Error) =>
@@ -56,6 +62,47 @@ export function useBookingList(venueId: string | undefined, filters: BookingFilt
     placeholderData: keepPreviousData,
     staleTime: 30_000,
     retry: retryServerErrors,
+  });
+}
+
+export function useDeskSlots(
+  venueId: string | undefined,
+  query: { courtId: string; date: string; minutes: number; sport: Sport | null } | null,
+) {
+  return useQuery({
+    queryKey: ["desk", venueId, "slots", query],
+    queryFn: () => {
+      const params = new URLSearchParams({
+        courtId: query!.courtId,
+        date: query!.date,
+        minutes: String(query!.minutes),
+      });
+      if (query!.sport) params.set("sport", query!.sport);
+      return api<DeskSlots>(`/venues/${venueId}/bookings/slots?${params}`);
+    },
+    enabled: Boolean(venueId && query),
+    retry: retryServerErrors,
+  });
+}
+
+/** A returning player's name by their 10-digit mobile number; null until the number is complete. */
+export function useCustomerLookup(venueId: string | undefined, digits: string) {
+  const ready = /^[6-9]\d{9}$/.test(digits);
+  return useQuery({
+    queryKey: ["customer-lookup", venueId, digits],
+    queryFn: () => api<CustomerLookup>(`/venues/${venueId}/customers/lookup?phone=${digits}`),
+    enabled: Boolean(venueId) && ready,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+export function useCreateDeskBooking(venueId: string | undefined) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: NewDeskBooking) =>
+      api<DeskBooking>(`/venues/${venueId}/bookings`, { body: input }),
+    onSettled: () => client.invalidateQueries({ queryKey: ["desk", venueId] }),
   });
 }
 

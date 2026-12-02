@@ -1,16 +1,22 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import type {
-  BookingCalendar,
-  BookingCalendarQuery,
-  BookingList,
-  BookingListQuery,
-  DeskBooking,
+import {
+  BOOKING_WINDOW_DAYS,
+  type BookingCalendar,
+  type BookingCalendarQuery,
+  type BookingList,
+  type BookingListQuery,
+  type CustomerLookup,
+  type DeskBooking,
+  type DeskBookingInput,
+  type DeskSlots,
+  type DeskSlotsQuery,
 } from "@yoorker/contracts";
 import type { Database, Db, MemberRole } from "@yoorker/db";
 import { sql, type Kysely } from "kysely";
@@ -18,12 +24,19 @@ import { canSeeVenue, MembershipService } from "../auth/membership.service";
 import type { Actor } from "../common/actor";
 import { CLOCK, type Clock } from "../common/clock";
 import { DB } from "../database/database.module";
-import { addDays } from "../pricing/pricing";
+import { addDays, quote } from "../pricing/pricing";
+import { packagePriceFor } from "../pricing/pricing.service";
 import { localToUtc, utcToLocal } from "../schedule/local-time";
+import { parseClock, startsForDay } from "../schedule/schedule-rules";
+import { slotsForDay } from "../slots/slot-grid";
+import { SlotsService } from "../slots/slots.service";
 
 const ANY_MEMBER: readonly MemberRole[] = ["OWNER", "MANAGER", "STAFF"];
 
+const JUST_TAKEN = "Just taken. Pick another time.";
+
 interface DeskAccess {
+  organisationId: string;
   timezone: string;
   /** Owners and managers see players' full phone numbers; staff see them masked. */
   fullPhones: boolean;
@@ -52,6 +65,8 @@ function selectDesk(db: Kysely<Database>, venueId: string, now: Date) {
       sql<string | null>`coalesce(booking.player_name, app_user.name)`.as("playerName"),
       sql<string | null>`coalesce(booking.player_phone, app_user.phone)`.as("playerPhone"),
       "booking.price_paise as pricePaise",
+      "booking.discount_paise as discountPaise",
+      "booking.payment_mode as paymentMode",
       "booking.price_source as priceSource",
       "booking.price_rule_name as priceRuleName",
       "booking.created_at as createdAt",
@@ -96,6 +111,8 @@ function toDesk(row: DeskRow, access: DeskAccess): DeskBooking {
       phoneMasked: Boolean(phone) && !access.fullPhones,
     },
     pricePaise: row.pricePaise,
+    discountPaise: row.discountPaise,
+    paymentMode: row.paymentMode,
     priceSource: row.priceSource,
     priceRuleName: row.priceRuleName,
     createdAt: row.createdAt.toISOString(),
@@ -122,7 +139,166 @@ export class DeskService {
     @Inject(DB) private readonly db: Db,
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly memberships: MembershipService,
+    private readonly slots: SlotsService,
   ) {}
+
+  /** Start times for a walk-in or phone booking: like the player's, plus the one under way now. */
+  async freeSlots(actor: Actor, venueId: string, query: DeskSlotsQuery): Promise<DeskSlots> {
+    const access = await this.access(actor, venueId);
+    const court = await this.deskCourt(venueId, query.courtId);
+    const now = this.clock.now();
+    this.requireDate(query.date, access.timezone, now);
+    await this.slots.requireBookingLength(court.id, query.minutes, query.sport);
+    const calendar = await this.slots.calendar(
+      court.id,
+      access.timezone,
+      query.date,
+      query.date,
+      now,
+    );
+    const packagePrice = await packagePriceFor(this.db, court.id, query.minutes, query.sport);
+    const slots = slotsForDay(calendar, query.date, query.minutes, packagePrice, now)
+      .filter((slot) => Date.parse(slot.endsAt) > now.getTime())
+      .map((slot) =>
+        slot.status === "PAST"
+          ? { ...slot, status: "FREE" as const, started: true }
+          : { ...slot, started: false },
+      );
+    return {
+      courtId: court.id,
+      date: query.date,
+      minutes: query.minutes,
+      timezone: access.timezone,
+      slots,
+    };
+  }
+
+  /**
+   * A walk-in or phone booking (TURF-305): confirmed at once, priced by the court's rules less
+   * the desk's discount, and kept apart from other bookings and blocks by the database.
+   */
+  async create(
+    actor: Actor,
+    venueId: string,
+    input: DeskBookingInput,
+  ): Promise<{ booking: DeskBooking; created: boolean }> {
+    const access = await this.access(actor, venueId);
+    const now = this.clock.now();
+    const earlier = await this.byKey(actor, venueId, input.idempotencyKey, now);
+    if (earlier) return { booking: toDesk(earlier, access), created: false };
+
+    const court = await this.deskCourt(venueId, input.courtId);
+    const sport = input.sport ?? (court.sports.length === 1 ? court.sports[0] : undefined);
+    if (!sport) throw new BadRequestException("Pick a sport for this court");
+    if (!court.sports.includes(sport)) {
+      throw new BadRequestException(`This court doesn't offer ${sport}`);
+    }
+    this.requireDate(input.date, access.timezone, now);
+    await this.slots.requireBookingLength(court.id, input.minutes, sport);
+
+    const calendar = await this.slots.calendar(
+      court.id,
+      access.timezone,
+      input.date,
+      input.date,
+      now,
+    );
+    const startMinute = parseClock(input.start);
+    const slot = startsForDay(calendar, input.date, input.minutes).find(
+      (s) => s.startMinute === startMinute,
+    );
+    if (!slot) throw new BadRequestException("That isn't a start time of this court");
+    if (slot.endsAt.getTime() <= now.getTime()) {
+      throw new BadRequestException("That time is already over");
+    }
+    const price = quote(calendar.book, {
+      date: input.date,
+      startMinute,
+      minutes: input.minutes,
+      packagePricePaise: await packagePriceFor(this.db, court.id, input.minutes, sport),
+    });
+    if (!price) throw new BadRequestException("This time has no price, so it can't be booked");
+    if (input.discountPaise > price.pricePaise) {
+      throw new BadRequestException("The discount can't be more than the price");
+    }
+
+    try {
+      const { id } = await this.db.transaction().execute(async (trx) => {
+        await trx
+          .updateTable("booking")
+          .set({ status: "EXPIRED" })
+          .where("court_id", "=", court.id)
+          .where("status", "=", "HELD")
+          .where("hold_expires_at", "<=", now)
+          .where(sql<boolean>`during && tstzrange(${slot.startsAt}, ${slot.endsAt}, '[)')`)
+          .execute();
+        return trx
+          .insertInto("booking")
+          .values({
+            court_id: court.id,
+            during: sql<string>`tstzrange(${slot.startsAt}, ${slot.endsAt}, '[)')`,
+            minutes: input.minutes,
+            sport,
+            source: input.source,
+            status: "CONFIRMED",
+            payment_status: input.paid ? "PAID" : "NOT_PAID",
+            payment_mode: input.paid ? input.paymentMode : null,
+            player_name: input.playerName,
+            player_phone: input.playerPhone,
+            price_paise: price.pricePaise - input.discountPaise,
+            discount_paise: input.discountPaise,
+            price_source: price.source,
+            price_rule_name:
+              price.ruleName ?? (price.parts.length === 1 ? price.parts[0]!.ruleName : null),
+            idempotency_key: input.idempotencyKey,
+            created_by: actor.userId,
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+      });
+      const row = await selectDesk(this.db, venueId, now)
+        .where("booking.id", "=", id)
+        .executeTakeFirstOrThrow();
+      return { booking: toDesk(row, access), created: true };
+    } catch (err) {
+      const { code, constraint } = err as { code?: string; constraint?: string };
+      if (code === "23P01") throw new ConflictException(JUST_TAKEN);
+      if (code === "YK001") throw new ConflictException("That time is blocked. Pick another time.");
+      if (constraint === "booking_idempotency_unique") {
+        const raced = await this.byKey(actor, venueId, input.idempotencyKey, now);
+        if (raced) return { booking: toDesk(raced, access), created: false };
+        throw new ConflictException("That request key was already used for another booking");
+      }
+      throw err;
+    }
+  }
+
+  /** A returning player's name, found by phone across the organisation's venues. */
+  async lookup(actor: Actor, venueId: string, phone: string): Promise<CustomerLookup> {
+    const access = await this.access(actor, venueId);
+    const found = await this.db
+      .selectFrom("booking")
+      .innerJoin("court", "court.id", "booking.court_id")
+      .innerJoin("venue", "venue.id", "court.venue_id")
+      .leftJoin("app_user", "app_user.id", "booking.player_id")
+      .select([
+        sql<string | null>`coalesce(booking.player_name, app_user.name)`.as("name"),
+        sql<Date>`lower(booking.during)`.as("startsAt"),
+        sql<number>`count(*) over ()`.as("bookings"),
+      ])
+      .where("venue.organisation_id", "=", access.organisationId)
+      .where(sql<boolean>`coalesce(booking.player_phone, app_user.phone) = ${phone}`)
+      .where("booking.status", "not in", ["EXPIRED", "HELD"])
+      .orderBy(sql`lower(booking.during)`, "desc")
+      .limit(1)
+      .executeTakeFirst();
+    return {
+      phone: access.fullPhones ? phone : maskPhone(phone),
+      name: found?.name ?? null,
+      bookings: found ? Number(found.bookings) : 0,
+      lastPlayedOn: found ? utcToLocal(found.startsAt, access.timezone).slice(0, 10) : null,
+    };
+  }
 
   async calendar(
     actor: Actor,
@@ -272,6 +448,38 @@ export class DeskService {
     if (membership.role === "STAFF" && !membership.access.includes("bookings")) {
       throw new ForbiddenException("You don't have access to bookings");
     }
-    return { timezone: venue.timezone, fullPhones: membership.role !== "STAFF" };
+    return {
+      organisationId: venue.organisationId,
+      timezone: venue.timezone,
+      fullPhones: membership.role !== "STAFF",
+    };
+  }
+
+  private async deskCourt(venueId: string, courtId: string) {
+    const court = await this.db
+      .selectFrom("court")
+      .select(["id", "sports"])
+      .where("id", "=", courtId)
+      .where("venue_id", "=", venueId)
+      .where("is_active", "=", true)
+      .executeTakeFirst();
+    if (!court) throw new NotFoundException("Court not found");
+    return court;
+  }
+
+  private requireDate(date: string, timezone: string, now: Date) {
+    const today = utcToLocal(now, timezone).slice(0, 10);
+    if (date < today || date > addDays(today, BOOKING_WINDOW_DAYS)) {
+      throw new BadRequestException(
+        `Pick a date from today up to ${BOOKING_WINDOW_DAYS} days ahead`,
+      );
+    }
+  }
+
+  private byKey(actor: Actor, venueId: string, key: string, now: Date) {
+    return selectDesk(this.db, venueId, now)
+      .where("booking.created_by", "=", actor.userId)
+      .where("booking.idempotency_key", "=", key)
+      .executeTakeFirst();
   }
 }

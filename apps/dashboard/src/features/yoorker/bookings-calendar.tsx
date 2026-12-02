@@ -133,7 +133,10 @@ function BookingBlock({
   return (
     <button
       type="button"
-      onClick={() => onOpen(booking)}
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen(booking);
+      }}
       aria-label={`${name}, ${booking.courtName}, ${clock12(booking.start)} to ${clock12(booking.end)}, ${BOOKING[booking.status].label}`}
       className={cn(
         "absolute z-[1] flex flex-col overflow-hidden rounded-md border px-1.5 py-1 text-start text-xs leading-tight transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
@@ -181,6 +184,7 @@ function BlockStripe({
   return (
     <div
       title={`${label}${block.note ? `: ${block.note}` : ""}, ${clock12(block.from.slice(11))}–${clock12(block.to.slice(11))}`}
+      data-block
       className={cn(
         "absolute z-0 overflow-hidden rounded-md border px-1.5 py-1 text-[11px] text-muted-foreground",
         HATCH,
@@ -206,6 +210,7 @@ export function BookingsCalendar({
   onMode,
   onAnchor,
   onOpen,
+  onCreate,
 }: {
   data: BookingCalendar | undefined;
   loading: boolean;
@@ -215,6 +220,7 @@ export function BookingsCalendar({
   onMode: (mode: CalendarMode) => void;
   onAnchor: (date: string) => void;
   onOpen: (booking: DeskBooking) => void;
+  onCreate?: (at: { courtId: string; date: string; start: string }) => void;
 }) {
   const now = useWallNow(data?.timezone ?? "Asia/Kolkata");
   const scroller = useRef<HTMLDivElement>(null);
@@ -438,9 +444,24 @@ export function BookingsCalendar({
                   return (
                     <div
                       key={col.key}
+                      title={col.courtId && onCreate ? "Click a free time to book it" : undefined}
+                      onClick={(e) => {
+                        if (!col.courtId || !onCreate) return;
+                        if ((e.target as HTMLElement).closest("[data-block]")) return;
+                        const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
+                        const minute = START_HOUR * 60 + Math.floor(((y / hourPx) * 60) / 30) * 30;
+                        const date = minute >= 1440 ? addDays(col.date, 1) : col.date;
+                        const m = minute % 1440;
+                        onCreate({
+                          courtId: col.courtId,
+                          date,
+                          start: `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`,
+                        });
+                      }}
                       className={cn(
                         "relative not-last:border-e",
                         isToday && mode === "week" && "bg-primary/[0.03]",
+                        col.courtId && onCreate && "cursor-pointer hover:bg-muted/30",
                       )}
                     >
                       {HOURS.map((hour) => (

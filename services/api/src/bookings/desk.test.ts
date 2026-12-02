@@ -50,6 +50,7 @@ async function walkIn(
       source: "WALK_IN",
       status: "CONFIRMED",
       payment_status: then?.paid ? "PAID" : "NOT_PAID",
+      payment_mode: then?.paid ? "CASH" : null,
       player_name: name,
       player_phone: phone,
       price_paise: 120_000,

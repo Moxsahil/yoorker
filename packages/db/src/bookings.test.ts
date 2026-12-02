@@ -191,6 +191,7 @@ describe("bookings (TURF-301, TURF-306)", () => {
       source: "WALK_IN",
       status: "CONFIRMED",
       payment_status: "PAID",
+      payment_mode: "CASH",
       hold_expires_at: null,
       player_id: null,
       player_name: "Walk-in, Team Blue",
