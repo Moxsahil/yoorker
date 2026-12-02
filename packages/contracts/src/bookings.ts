@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { blockReasonSchema, localDateTimeSchema } from "./blocks";
-import { bookingMinutesSchema, PRICE_SOURCES } from "./pricing";
+import { bookingMinutesSchema, PRICE_SOURCES, rupeesInPaiseSchema } from "./pricing";
 import { clockTimeSchema } from "./schedule";
+import { slotSchema } from "./slots";
 import { sportSchema } from "./venues";
 
 export const bookingStatusSchema = z.enum([
@@ -22,6 +23,10 @@ export type BookingSource = z.infer<typeof bookingSourceSchema>;
 
 export const priceSourceSchema = z.enum(PRICE_SOURCES);
 export type PriceSource = z.infer<typeof priceSourceSchema>;
+
+export const PAYMENT_MODES = ["CASH", "UPI", "CARD"] as const;
+export const paymentModeSchema = z.enum(PAYMENT_MODES);
+export type PaymentMode = z.infer<typeof paymentModeSchema>;
 
 export const HOLD_MINUTES = 5;
 
@@ -82,7 +87,10 @@ export const deskBookingSchema = z.object({
     phone: z.string().nullable(),
     phoneMasked: z.boolean(),
   }),
+  /** What the player pays, after any discount. */
   pricePaise: z.int(),
+  discountPaise: z.int(),
+  paymentMode: paymentModeSchema.nullable(),
   priceSource: priceSourceSchema,
   priceRuleName: z.string().nullable(),
   createdAt: z.iso.datetime(),
@@ -148,3 +156,73 @@ export const bookingListSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 export type BookingList = z.infer<typeof bookingListSchema>;
+
+const idempotencyKeySchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{8,100}$/, "Send 8 to 100 letters, digits, - or _ as the key");
+
+/** A 10-digit Indian mobile number, typed any way ("098111 00042", "+91 98111-00042"), as E.164. */
+export const indianMobileSchema = z
+  .string()
+  .trim()
+  .transform((value) => value.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, ""))
+  .pipe(z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number"))
+  .transform((digits) => `+91${digits}`);
+
+export const DESK_SOURCES = ["WALK_IN", "PHONE"] as const;
+
+export const createDeskBookingSchema = z
+  .object({
+    courtId: z.uuid(),
+    date: z.iso.date(),
+    start: clockTimeSchema,
+    minutes: bookingMinutesSchema,
+    sport: sportSchema.optional(),
+    source: z.enum(DESK_SOURCES).default("WALK_IN"),
+    playerName: z.string().trim().min(1, "Enter the player's name").max(100),
+    playerPhone: indianMobileSchema.nullable().default(null),
+    discountPaise: rupeesInPaiseSchema.default(0),
+    paid: z.boolean(),
+    paymentMode: paymentModeSchema.nullable().default(null),
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .refine((b) => !b.paid || b.paymentMode !== null, {
+    message: "Pick how they paid",
+    path: ["paymentMode"],
+  });
+export type CreateDeskBooking = z.input<typeof createDeskBookingSchema>;
+export type DeskBookingInput = z.output<typeof createDeskBookingSchema>;
+
+export const deskSlotsQuerySchema = z.object({
+  courtId: z.uuid(),
+  date: z.iso.date(),
+  minutes: z.coerce.number().pipe(bookingMinutesSchema),
+  sport: sportSchema.optional(),
+});
+export type DeskSlotsQuery = z.infer<typeof deskSlotsQuerySchema>;
+
+export const deskSlotSchema = slotSchema.extend({
+  /** Already under way, but the desk can still book the rest of it for a walk-in. */
+  started: z.boolean(),
+});
+export type DeskSlot = z.infer<typeof deskSlotSchema>;
+
+export const deskSlotsSchema = z.object({
+  courtId: z.uuid(),
+  date: z.iso.date(),
+  minutes: z.int(),
+  timezone: z.string(),
+  slots: z.array(deskSlotSchema),
+});
+export type DeskSlots = z.infer<typeof deskSlotsSchema>;
+
+export const customerLookupQuerySchema = z.object({ phone: indianMobileSchema });
+
+export const customerLookupSchema = z.object({
+  phone: z.string(),
+  /** The name from the player's latest booking at this organisation, if any. */
+  name: z.string().nullable(),
+  bookings: z.int(),
+  lastPlayedOn: z.iso.date().nullable(),
+});
+export type CustomerLookup = z.infer<typeof customerLookupSchema>;

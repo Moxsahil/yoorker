@@ -64,6 +64,9 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export const BOOKING_SOURCES = ["ONLINE", "WALK_IN", "PHONE"] as const;
 export type BookingSource = (typeof BOOKING_SOURCES)[number];
 
+export const PAYMENT_MODES = ["CASH", "UPI", "CARD"] as const;
+export type PaymentMode = (typeof PAYMENT_MODES)[number];
+
 export const PRICE_SOURCES = ["BOOKING_RULE", "PACKAGE", "HOURLY"] as const;
 export type PriceSource = (typeof PRICE_SOURCES)[number];
 
@@ -289,6 +292,9 @@ export interface BookingTable {
   status: Generated<BookingStatus>;
   payment_status: Generated<PaymentStatus>;
   source: BookingSource;
+  payment_mode: Nullable<PaymentMode>;
+  /** Taken off the list price at the desk; price_paise is what the player pays. */
+  discount_paise: Generated<number>;
   hold_expires_at: Nullable<Date>;
   player_id: Nullable<string>;
   player_name: Nullable<string>;

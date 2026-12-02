@@ -31,6 +31,8 @@ const stamp = (iso: string, timeZone: string) =>
     minute: "2-digit",
   });
 
+const PAID_BY = { CASH: "Cash", UPI: "UPI", CARD: "Card" } as const;
+
 function priceNote(b: DeskBooking): string {
   if (b.priceSource === "PACKAGE") return "Fixed price for this length";
   if (b.priceSource === "BOOKING_RULE") return b.priceRuleName ?? "Price rule";
@@ -136,8 +138,18 @@ export function BookingDetails({
                   <dt className="text-muted-foreground">Amount</dt>
                   <dd>
                     <span className="font-mono font-medium tabular-nums">{inr(b.pricePaise)}</span>
-                    <span className="block text-xs text-muted-foreground">{priceNote(b)}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {priceNote(b)}
+                      {b.discountPaise > 0 &&
+                        ` · ${inr(b.pricePaise + b.discountPaise)} less ${inr(b.discountPaise)} discount`}
+                    </span>
                   </dd>
+                  {b.paymentMode && (
+                    <>
+                      <dt className="text-muted-foreground">Paid by</dt>
+                      <dd>{PAID_BY[b.paymentMode]}</dd>
+                    </>
+                  )}
                 </dl>
 
                 <div className="flex flex-col gap-2 border-t pt-4 text-xs text-muted-foreground">

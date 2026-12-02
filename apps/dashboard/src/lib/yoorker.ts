@@ -176,6 +176,7 @@ export interface CourtGrid {
 export type BookingStatus = "HELD" | "CONFIRMED" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
 export type PaymentStatus = "NOT_PAID" | "PAID" | "REFUNDED";
 export type BookingSource = "ONLINE" | "WALK_IN" | "PHONE";
+export type PaymentMode = "CASH" | "UPI" | "CARD";
 
 export interface DeskBooking {
   id: string;
@@ -195,10 +196,46 @@ export interface DeskBooking {
   holdExpiresAt: string | null;
   player: { name: string | null; phone: string | null; phoneMasked: boolean };
   pricePaise: number;
+  discountPaise: number;
+  paymentMode: PaymentMode | null;
   priceSource: "BOOKING_RULE" | "PACKAGE" | "HOURLY";
   priceRuleName: string | null;
   createdAt: string;
   statusChangedAt: string;
+}
+
+export interface DeskSlot extends Slot {
+  started: boolean;
+}
+
+export interface DeskSlots {
+  courtId: string;
+  date: string;
+  minutes: number;
+  timezone: string;
+  slots: DeskSlot[];
+}
+
+export interface CustomerLookup {
+  phone: string;
+  name: string | null;
+  bookings: number;
+  lastPlayedOn: string | null;
+}
+
+export interface NewDeskBooking {
+  courtId: string;
+  date: string;
+  start: string;
+  minutes: number;
+  sport?: Sport;
+  source: "WALK_IN" | "PHONE";
+  playerName: string;
+  playerPhone: string | null;
+  discountPaise: number;
+  paid: boolean;
+  paymentMode: PaymentMode | null;
+  idempotencyKey: string;
 }
 
 export interface DeskBlock {

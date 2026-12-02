@@ -1,4 +1,11 @@
-import { CalendarCheckIcon, CalendarDaysIcon, ListIcon, SearchIcon, XIcon } from "lucide-react";
+import {
+  CalendarCheckIcon,
+  CalendarDaysIcon,
+  ListIcon,
+  PlusIcon,
+  SearchIcon,
+  XIcon,
+} from "lucide-react";
 import { parseAsIsoDate, parseAsString, parseAsStringLiteral, useQueryState } from "nuqs";
 import { useState } from "react";
 
@@ -40,6 +47,7 @@ import { dayLabel, inr, lengthLabel, todayAt, type DeskBooking } from "@/lib/yoo
 import { BOOKING, PAYMENT, SOURCE } from "./booking-labels";
 import { BookingDetails } from "./booking-details";
 import { BookingsCalendar, mondayOf, type CalendarMode } from "./bookings-calendar";
+import { NewBookingDialog, type BookingPrefill } from "./new-booking";
 import { BookingsSkeleton } from "./page-skeletons";
 
 const LAYOUTS = ["list", "calendar"] as const;
@@ -110,6 +118,7 @@ export function BookingsPage() {
   const [search, setSearch] = useQueryState("q", parseAsString.withDefault(""));
   const q = useDebounced(search);
   const [open, setOpen] = useState<DeskBooking | null>(null);
+  const [creating, setCreating] = useState<BookingPrefill | null | false>(false);
 
   const anchor = date ? isoDate(date) : today;
   const calendarFrom = mode === "week" ? mondayOf(anchor) : anchor;
@@ -175,6 +184,10 @@ export function BookingsPage() {
                 { value: "calendar", label: "Calendar", icon: CalendarDaysIcon },
               ]}
             />
+            <Button onClick={() => setCreating(null)} disabled={!venue || forbidden}>
+              <PlusIcon data-icon="inline-start" />
+              New booking
+            </Button>
           </div>
         }
       />
@@ -215,6 +228,7 @@ export function BookingsPage() {
           onMode={(next: CalendarMode) => void setMode(next === "day" ? null : next)}
           onAnchor={(next) => void setDate(next === today ? null : new Date(`${next}T00:00:00Z`))}
           onOpen={setOpen}
+          onCreate={setCreating}
         />
       ) : (
         <Widget>
@@ -437,6 +451,16 @@ export function BookingsPage() {
           )}
         </Widget>
       )}
+
+      <NewBookingDialog
+        key={creating ? `${creating.courtId}|${creating.date}|${creating.start}` : "new"}
+        open={creating !== false}
+        onOpenChange={(next) => !next && setCreating(false)}
+        venueId={venue?.id}
+        courts={courts}
+        today={today}
+        prefill={creating || null}
+      />
 
       <BookingDetails
         booking={shown}

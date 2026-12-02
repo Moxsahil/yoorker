@@ -93,7 +93,7 @@ it("records slot_changed when a booking is made or its status changes (TURF-307)
     .executeTakeFirstOrThrow();
   await t.db
     .updateTable("booking")
-    .set({ payment_status: "PAID" })
+    .set({ payment_status: "PAID", payment_mode: "CASH" })
     .where("id", "=", booking.id)
     .execute();
   await t.db
