@@ -15,7 +15,8 @@ import { StatusBadge } from "@/kit/ui-patterns/status-badge";
 import { formatPhone } from "@/lib/bookings";
 import { SPORT_LABEL, dayLabel, inr, lengthLabel, type DeskBooking } from "@/lib/yoorker";
 
-import { BOOKING, PAYMENT, SOURCE } from "./booking-labels";
+import { BOOKING, PAYMENT, SOURCE, bookingBadge } from "./booking-labels";
+import { GateActions } from "./gate-actions";
 
 const clock12 = (time: string) => {
   const h = Number(time.slice(0, 2));
@@ -41,14 +42,18 @@ function priceNote(b: DeskBooking): string {
 
 export function BookingDetails({
   booking,
+  venueId,
   timezone,
   today,
   onClose,
+  onChanged,
 }: {
   booking: DeskBooking | null;
+  venueId: string | undefined;
   timezone: string;
   today: string;
   onClose: () => void;
+  onChanged?: (booking: DeskBooking) => void;
 }) {
   const mobile = useIsMobile();
   const b = booking;
@@ -81,7 +86,7 @@ export function BookingDetails({
                 </Button>
               </SheetDescription>
               <div className="flex flex-wrap gap-2">
-                <StatusBadge tone={BOOKING[b.status].tone}>{BOOKING[b.status].label}</StatusBadge>
+                <StatusBadge tone={bookingBadge(b).tone}>{bookingBadge(b).label}</StatusBadge>
                 <StatusBadge tone={PAYMENT[b.paymentStatus].tone}>
                   {PAYMENT[b.paymentStatus].label}
                 </StatusBadge>
@@ -97,6 +102,13 @@ export function BookingDetails({
                     {stamp(b.holdExpiresAt, timezone).split(", ").at(-1)}, the slot frees up.
                   </p>
                 )}
+                <GateActions
+                  key={b.id}
+                  booking={b}
+                  venueId={venueId}
+                  timezone={timezone}
+                  onChanged={onChanged}
+                />
                 <dl className="grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-3 text-sm">
                   <dt className="text-muted-foreground">Court</dt>
                   <dd className="font-medium">
@@ -154,6 +166,12 @@ export function BookingDetails({
 
                 <div className="flex flex-col gap-2 border-t pt-4 text-xs text-muted-foreground">
                   <span>Created {stamp(b.createdAt, timezone)}</span>
+                  {b.checkedInAt && (
+                    <span>
+                      Checked in {stamp(b.checkedInAt, timezone)}
+                      {b.checkedInBy ? ` by ${b.checkedInBy}` : ""}
+                    </span>
+                  )}
                   {b.statusChangedAt !== b.createdAt && (
                     <span>
                       {BOOKING[b.status].label} {stamp(b.statusChangedAt, timezone)}

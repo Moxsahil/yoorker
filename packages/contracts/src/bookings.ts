@@ -95,6 +95,8 @@ export const deskBookingSchema = z.object({
   priceRuleName: z.string().nullable(),
   createdAt: z.iso.datetime(),
   statusChangedAt: z.iso.datetime(),
+  checkedInAt: z.iso.datetime().nullable(),
+  checkedInBy: z.string().nullable(),
 });
 export type DeskBooking = z.infer<typeof deskBookingSchema>;
 
@@ -226,3 +228,19 @@ export const customerLookupSchema = z.object({
   lastPlayedOn: z.iso.date().nullable(),
 });
 export type CustomerLookup = z.infer<typeof customerLookupSchema>;
+
+export const CHECK_IN_EARLY_MINUTES = 60;
+
+export const checkInSchema = z.object({
+  paymentMode: paymentModeSchema.nullable().default(null),
+});
+export type CheckIn = z.input<typeof checkInSchema>;
+export type CheckInInput = z.output<typeof checkInSchema>;
+
+export const arrivalsSchema = z.object({
+  venueId: z.uuid(),
+  timezone: z.string(),
+  date: z.iso.date(),
+  bookings: z.array(deskBookingSchema),
+});
+export type Arrivals = z.infer<typeof arrivalsSchema>;

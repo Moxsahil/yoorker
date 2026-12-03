@@ -44,7 +44,7 @@ import { useCurrentVenue } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { dayLabel, inr, lengthLabel, todayAt, type DeskBooking } from "@/lib/yoorker";
 
-import { BOOKING, PAYMENT, SOURCE } from "./booking-labels";
+import { BOOKING, PAYMENT, SOURCE, bookingBadge } from "./booking-labels";
 import { BookingDetails } from "./booking-details";
 import { BookingsCalendar, mondayOf, type CalendarMode } from "./bookings-calendar";
 import { NewBookingDialog, type BookingPrefill } from "./new-booking";
@@ -356,8 +356,8 @@ export function BookingsPage() {
                         {clock12(b.start)} · {lengthLabel(b.minutes)}
                       </span>
                       <span className="flex flex-wrap gap-1.5">
-                        <StatusBadge tone={BOOKING[b.status].tone}>
-                          {BOOKING[b.status].label}
+                        <StatusBadge tone={bookingBadge(b).tone}>
+                          {bookingBadge(b).label}
                         </StatusBadge>
                         <StatusBadge tone={PAYMENT[b.paymentStatus].tone}>
                           {PAYMENT[b.paymentStatus].label}
@@ -416,8 +416,8 @@ export function BookingsPage() {
                           </span>
                         </TableCell>
                         <TableCell>
-                          <StatusBadge tone={BOOKING[b.status].tone}>
-                            {BOOKING[b.status].label}
+                          <StatusBadge tone={bookingBadge(b).tone}>
+                            {bookingBadge(b).label}
                           </StatusBadge>
                         </TableCell>
                         <TableCell>
@@ -464,9 +464,11 @@ export function BookingsPage() {
 
       <BookingDetails
         booking={shown}
+        venueId={venue?.id}
         timezone={timezone}
         today={today}
         onClose={() => setOpen(null)}
+        onChanged={setOpen}
       />
     </div>
   );

@@ -154,7 +154,7 @@ function Frame({ children }: { children: React.ReactNode }) {
     },
   };
   const today = todayAt(venue?.timezone);
-  const todaysDesk = useBookingCalendar(venue?.id, today, 1);
+  const todaysDesk = useBookingCalendar(can("bookings") ? venue?.id : undefined, today, 1);
   const todaysBookings =
     todaysDesk.data?.bookings.filter((b) => b.status === "CONFIRMED" || b.status === "HELD")
       .length ?? 0;

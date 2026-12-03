@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { AuditService } from "../audit/audit.service";
 import { AuthModule } from "../auth/auth.module";
 import { CLOCK, systemClock } from "../common/clock";
 import { SlotsModule } from "../slots/slots.module";
@@ -11,6 +12,12 @@ import { HoldExpiry } from "./hold-expiry";
 @Module({
   imports: [AuthModule, SlotsModule],
   controllers: [BookingsController, DeskController],
-  providers: [BookingsService, DeskService, HoldExpiry, { provide: CLOCK, useValue: systemClock }],
+  providers: [
+    AuditService,
+    BookingsService,
+    DeskService,
+    HoldExpiry,
+    { provide: CLOCK, useValue: systemClock },
+  ],
 })
 export class BookingsModule {}

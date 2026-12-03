@@ -307,6 +307,8 @@ export interface BookingTable {
   created_at: CreatedAt;
   updated_at: UpdatedAt;
   status_changed_at: CreatedAt;
+  checked_in_at: Nullable<Date>;
+  checked_in_by: Nullable<string>;
 }
 
 export interface OutboxTable {

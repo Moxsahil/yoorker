@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 
 import { API_BASE, ApiError, api } from "./api";
 import type {
+  Arrivals,
   BookingCalendar,
   BookingList,
   BookingListView,
@@ -17,6 +18,7 @@ import type {
   DeskBooking,
   DeskSlots,
   NewDeskBooking,
+  PaymentMode,
   PaymentStatus,
   Sport,
 } from "./yoorker";
@@ -102,6 +104,43 @@ export function useCreateDeskBooking(venueId: string | undefined) {
   return useMutation({
     mutationFn: (input: NewDeskBooking) =>
       api<DeskBooking>(`/venues/${venueId}/bookings`, { body: input }),
+    onSettled: () => client.invalidateQueries({ queryKey: ["desk", venueId] }),
+  });
+}
+
+export function useArrivals(venueId: string | undefined) {
+  return useQuery({
+    queryKey: ["desk", venueId, "arrivals"],
+    queryFn: () => api<Arrivals>(`/venues/${venueId}/arrivals`),
+    enabled: Boolean(venueId),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    retry: retryServerErrors,
+  });
+}
+
+export type GateAction =
+  | { kind: "check-in"; paymentMode: PaymentMode | null }
+  | { kind: "undo-check-in" }
+  | { kind: "complete" }
+  | { kind: "no-show" };
+
+export function useGateAction(venueId: string | undefined) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ bookingId, action }: { bookingId: string; action: GateAction }) => {
+      const base = `/venues/${venueId}/bookings/${bookingId}`;
+      switch (action.kind) {
+        case "check-in":
+          return api<DeskBooking>(`${base}/check-in`, {
+            body: { paymentMode: action.paymentMode },
+          });
+        case "undo-check-in":
+          return api<DeskBooking>(`${base}/check-in`, { method: "DELETE" });
+        default:
+          return api<DeskBooking>(`${base}/${action.kind}`, { body: {} });
+      }
+    },
     onSettled: () => client.invalidateQueries({ queryKey: ["desk", venueId] }),
   });
 }

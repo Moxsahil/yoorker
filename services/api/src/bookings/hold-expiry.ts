@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common";
 import type { Db } from "@yoorker/db";
+import { sql } from "kysely";
 import type { PgBoss } from "pg-boss";
 import { CLOCK, type Clock } from "../common/clock";
 import { DB } from "../database/database.module";
@@ -22,6 +23,7 @@ export class HoldExpiry implements OnApplicationBootstrap {
     await this.boss.schedule(SWEEP_HOLDS, "* * * * *");
     await this.boss.work(SWEEP_HOLDS, async () => {
       await this.sweep();
+      await this.completePlayed();
     });
   }
 
@@ -35,5 +37,18 @@ export class HoldExpiry implements OnApplicationBootstrap {
       .execute();
     if (expired.length > 0) this.logger.log(`Expired ${expired.length} unpaid holds`);
     return expired.length;
+  }
+
+  async completePlayed(): Promise<number> {
+    const done = await this.db
+      .updateTable("booking")
+      .set({ status: "COMPLETED" })
+      .where("status", "=", "CONFIRMED")
+      .where("checked_in_at", "is not", null)
+      .where(sql<boolean>`upper(during) <= ${this.clock.now()}`)
+      .returning("id")
+      .execute();
+    if (done.length > 0) this.logger.log(`Completed ${done.length} checked-in bookings`);
+    return done.length;
   }
 }

@@ -1,14 +1,28 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Res } from "@nestjs/common";
 import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Res,
+} from "@nestjs/common";
+import {
+  checkInSchema,
   bookingCalendarQuerySchema,
   bookingListQuerySchema,
   createDeskBookingSchema,
   customerLookupQuerySchema,
   deskSlotsQuerySchema,
+  type Arrivals,
   type BookingCalendar,
   type BookingCalendarQuery,
   type BookingList,
   type BookingListQuery,
+  type CheckInInput,
   type CustomerLookup,
   type DeskBooking,
   type DeskBookingInput,
@@ -72,5 +86,50 @@ export class DeskController {
     @Query(new ZodValidationPipe(customerLookupQuerySchema)) query: { phone: string },
   ): Promise<CustomerLookup> {
     return this.desk.lookup(actor, venueId, query.phone);
+  }
+
+  @Get("arrivals")
+  arrivals(@CurrentActor() actor: Actor, @Param("venueId", id) venueId: string): Promise<Arrivals> {
+    return this.desk.arrivals(actor, venueId);
+  }
+
+  @Post("bookings/:bookingId/check-in")
+  @HttpCode(200)
+  checkIn(
+    @CurrentActor() actor: Actor,
+    @Param("venueId", id) venueId: string,
+    @Param("bookingId", id) bookingId: string,
+    @Body(new ZodValidationPipe(checkInSchema)) body: CheckInInput,
+  ): Promise<DeskBooking> {
+    return this.desk.checkIn(actor, venueId, bookingId, body);
+  }
+
+  @Delete("bookings/:bookingId/check-in")
+  undoCheckIn(
+    @CurrentActor() actor: Actor,
+    @Param("venueId", id) venueId: string,
+    @Param("bookingId", id) bookingId: string,
+  ): Promise<DeskBooking> {
+    return this.desk.undoCheckIn(actor, venueId, bookingId);
+  }
+
+  @Post("bookings/:bookingId/complete")
+  @HttpCode(200)
+  complete(
+    @CurrentActor() actor: Actor,
+    @Param("venueId", id) venueId: string,
+    @Param("bookingId", id) bookingId: string,
+  ): Promise<DeskBooking> {
+    return this.desk.complete(actor, venueId, bookingId);
+  }
+
+  @Post("bookings/:bookingId/no-show")
+  @HttpCode(200)
+  noShow(
+    @CurrentActor() actor: Actor,
+    @Param("venueId", id) venueId: string,
+    @Param("bookingId", id) bookingId: string,
+  ): Promise<DeskBooking> {
+    return this.desk.noShow(actor, venueId, bookingId);
   }
 }

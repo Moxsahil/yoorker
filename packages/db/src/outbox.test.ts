@@ -74,7 +74,7 @@ async function lastId() {
   return row.id;
 }
 
-it("records slot_changed when a booking is made or its status changes (TURF-307)", async () => {
+it("records slot_changed when a booking is made, paid, checked in or its status changes", async () => {
   const before = await lastId();
   const booking = await t.db
     .insertInto("booking")
@@ -98,12 +98,22 @@ it("records slot_changed when a booking is made or its status changes (TURF-307)
     .execute();
   await t.db
     .updateTable("booking")
-    .set({ status: "CANCELLED" })
+    .set({ checked_in_at: sql<Date>`now()` })
+    .where("id", "=", booking.id)
+    .execute();
+  await t.db
+    .updateTable("booking")
+    .set({ player_name: "Walk-in group" })
+    .where("id", "=", booking.id)
+    .execute();
+  await t.db
+    .updateTable("booking")
+    .set({ status: "COMPLETED" })
     .where("id", "=", booking.id)
     .execute();
 
   const events = await eventsSince(before);
-  expect(events).toHaveLength(2);
+  expect(events).toHaveLength(4);
   expect(events[0]).toMatchObject({ event: "slot_changed", courtId, venueId });
   expect(new Date(events[0]!.from).toISOString()).toBe("2027-01-04T12:30:00.000Z");
   expect(new Date(events[0]!.to).toISOString()).toBe("2027-01-04T13:30:00.000Z");
