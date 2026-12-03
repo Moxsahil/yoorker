@@ -1,5 +1,5 @@
 import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area";
-import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, CircleCheckIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import {
   type DeskBooking,
 } from "@/lib/yoorker";
 
-import { BOOKING } from "./booking-labels";
+import { BOOKING, bookingBadge } from "./booking-labels";
 
 export type CalendarMode = "week" | "day";
 
@@ -137,7 +137,7 @@ function BookingBlock({
         e.stopPropagation();
         onOpen(booking);
       }}
-      aria-label={`${name}, ${booking.courtName}, ${clock12(booking.start)} to ${clock12(booking.end)}, ${BOOKING[booking.status].label}`}
+      aria-label={`${name}, ${booking.courtName}, ${clock12(booking.start)} to ${clock12(booking.end)}, ${bookingBadge(booking).label}`}
       className={cn(
         "absolute z-[1] flex flex-col overflow-hidden rounded-md border px-1.5 py-1 text-start text-xs leading-tight transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         BLOCK[booking.status],
@@ -156,7 +156,12 @@ function BookingBlock({
         {spot.clippedTop ? "↑ " : ""}
         {compact ? clock12(booking.start).split(" ")[0] : clock12(booking.start)}
       </span>
-      <span className="truncate font-medium">{compact ? name.split(" ")[0] : name}</span>
+      <span className="flex min-w-0 items-center gap-1 font-medium">
+        {booking.checkedInAt && booking.status === "CONFIRMED" && (
+          <CircleCheckIcon className="size-3 shrink-0 text-success" aria-hidden />
+        )}
+        <span className="truncate">{compact ? name.split(" ")[0] : name}</span>
+      </span>
       {!compact && (
         <span className="mt-0.5 truncate text-muted-foreground">
           {clock12(booking.start)}–{clock12(booking.end)} · {lengthLabel(booking.minutes)}
@@ -332,6 +337,10 @@ export function BookingsCalendar({
         <span className="flex items-center gap-1.5">
           <span className="size-1.5 rounded-full bg-warning" />
           Not paid
+        </span>
+        <span className="flex items-center gap-1.5">
+          <CircleCheckIcon className="size-3 text-success" />
+          Checked in
         </span>
         {mode === "week" && courts.length > 1 && (
           <span className="ms-auto">

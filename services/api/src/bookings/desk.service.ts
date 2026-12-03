@@ -8,18 +8,22 @@ import {
 } from "@nestjs/common";
 import {
   BOOKING_WINDOW_DAYS,
+  CHECK_IN_EARLY_MINUTES,
+  type Arrivals,
   type BookingCalendar,
   type BookingCalendarQuery,
   type BookingList,
   type BookingListQuery,
+  type CheckInInput,
   type CustomerLookup,
   type DeskBooking,
   type DeskBookingInput,
   type DeskSlots,
   type DeskSlotsQuery,
 } from "@yoorker/contracts";
-import type { Database, Db, MemberRole } from "@yoorker/db";
-import { sql, type Kysely } from "kysely";
+import type { BookingStatus, Database, Db, MemberRole, StaffAccess } from "@yoorker/db";
+import { sql, type Kysely, type Updateable } from "kysely";
+import { AuditService } from "../audit/audit.service";
 import { canSeeVenue, MembershipService } from "../auth/membership.service";
 import type { Actor } from "../common/actor";
 import { CLOCK, type Clock } from "../common/clock";
@@ -49,6 +53,7 @@ function selectDesk(db: Kysely<Database>, venueId: string, now: Date) {
     .selectFrom("booking")
     .innerJoin("court", "court.id", "booking.court_id")
     .leftJoin("app_user", "app_user.id", "booking.player_id")
+    .leftJoin("app_user as checker", "checker.id", "booking.checked_in_by")
     .select([
       "booking.id",
       "booking.number",
@@ -71,6 +76,8 @@ function selectDesk(db: Kysely<Database>, venueId: string, now: Date) {
       "booking.price_rule_name as priceRuleName",
       "booking.created_at as createdAt",
       "booking.status_changed_at as statusChangedAt",
+      "booking.checked_in_at as checkedInAt",
+      "checker.name as checkedInBy",
     ])
     .where("court.venue_id", "=", venueId)
     .where("booking.status", "!=", "EXPIRED")
@@ -117,8 +124,26 @@ function toDesk(row: DeskRow, access: DeskAccess): DeskBooking {
     priceRuleName: row.priceRuleName,
     createdAt: row.createdAt.toISOString(),
     statusChangedAt: row.statusChangedAt.toISOString(),
+    checkedInAt: row.checkedInAt?.toISOString() ?? null,
+    checkedInBy: row.checkedInAt ? (row.checkedInBy ?? "Staff") : null,
   };
 }
+
+const ENDED: Partial<Record<BookingStatus, string>> = {
+  HELD: "The player is still paying for this booking",
+  CANCELLED: "This booking was cancelled",
+  NO_SHOW: "This booking is marked as a no-show",
+  COMPLETED: "This booking is already completed",
+  EXPIRED: "This booking was never paid for",
+};
+
+const GATE: readonly StaffAccess[] = ["bookings", "checkin"];
+
+const clock12 = (iso: Date, timezone: string) => {
+  const time = utcToLocal(iso, timezone).slice(11);
+  const h = Number(time.slice(0, 2));
+  return `${h % 12 || 12}:${time.slice(3, 5)} ${h < 12 ? "AM" : "PM"}`;
+};
 
 const encodeCursor = (startsAt: Date, id: string) =>
   Buffer.from(`${startsAt.toISOString()}|${id}`).toString("base64url");
@@ -140,6 +165,7 @@ export class DeskService {
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly memberships: MembershipService,
     private readonly slots: SlotsService,
+    private readonly audit: AuditService,
   ) {}
 
   /** Start times for a walk-in or phone booking: like the player's, plus the one under way now. */
@@ -271,6 +297,150 @@ export class DeskService {
       }
       throw err;
     }
+  }
+
+  async arrivals(actor: Actor, venueId: string): Promise<Arrivals> {
+    const access = await this.access(actor, venueId, GATE);
+    const now = this.clock.now();
+    const today = utcToLocal(now, access.timezone).slice(0, 10);
+    const rows = await selectDesk(this.db, venueId, now)
+      .where("booking.status", "in", ["CONFIRMED", "COMPLETED", "NO_SHOW"])
+      .where(sql<boolean>`lower(booking.during) >= ${localToUtc(today, 0, access.timezone)}`)
+      .where(
+        sql<boolean>`lower(booking.during) < ${localToUtc(addDays(today, 1), 0, access.timezone)}`,
+      )
+      .orderBy(sql`lower(booking.during)`)
+      .orderBy("court.name")
+      .execute();
+    return {
+      venueId,
+      timezone: access.timezone,
+      date: today,
+      bookings: rows.map((row) => toDesk(row, access)),
+    };
+  }
+
+  async checkIn(
+    actor: Actor,
+    venueId: string,
+    bookingId: string,
+    input: CheckInInput,
+  ): Promise<DeskBooking> {
+    return this.change(actor, venueId, bookingId, "booking.check_in", (row, now, access) => {
+      if (row.status === "CONFIRMED" && row.checkedInAt) return null;
+      this.requireConfirmed(row);
+      const opens = new Date(row.startsAt.getTime() - CHECK_IN_EARLY_MINUTES * 60_000);
+      if (now < opens) {
+        throw new ConflictException(
+          `Too early to check in. Check-in opens at ${clock12(opens, access.timezone)}`,
+        );
+      }
+      if (now >= row.endsAt) {
+        throw new ConflictException("This booking has ended. Mark it completed or a no-show");
+      }
+      const paying = input.paymentMode !== null && row.paymentStatus === "NOT_PAID";
+      if (paying && row.source === "ONLINE") {
+        throw new BadRequestException("Online bookings are paid online, not at the gate");
+      }
+      return {
+        checked_in_at: now,
+        checked_in_by: actor.userId,
+        ...(paying ? { payment_status: "PAID" as const, payment_mode: input.paymentMode } : {}),
+      };
+    });
+  }
+
+  async undoCheckIn(actor: Actor, venueId: string, bookingId: string): Promise<DeskBooking> {
+    return this.change(actor, venueId, bookingId, "booking.check_in.undo", (row) => {
+      if (row.status === "CONFIRMED" && !row.checkedInAt) return null;
+      this.requireConfirmed(row);
+      return { checked_in_at: null, checked_in_by: null };
+    });
+  }
+
+  async complete(actor: Actor, venueId: string, bookingId: string): Promise<DeskBooking> {
+    return this.change(actor, venueId, bookingId, "booking.complete", (row, now, access) => {
+      if (row.status === "COMPLETED") return null;
+      this.requireConfirmed(row);
+      if (now < row.startsAt) {
+        throw new ConflictException(
+          `This booking starts at ${clock12(row.startsAt, access.timezone)}. Complete it after that`,
+        );
+      }
+      return { status: "COMPLETED" };
+    });
+  }
+
+  async noShow(actor: Actor, venueId: string, bookingId: string): Promise<DeskBooking> {
+    return this.change(actor, venueId, bookingId, "booking.no_show", (row, now, access) => {
+      if (row.status === "NO_SHOW") return null;
+      this.requireConfirmed(row);
+      if (row.checkedInAt) {
+        throw new ConflictException("They checked in. Undo the check-in first");
+      }
+      if (now < row.startsAt) {
+        throw new ConflictException(
+          `This booking starts at ${clock12(row.startsAt, access.timezone)}. Wait until then`,
+        );
+      }
+      return { status: "NO_SHOW" };
+    });
+  }
+
+  // Row lock: two staff tapping the same booking at once must not both win.
+  private async change(
+    actor: Actor,
+    venueId: string,
+    bookingId: string,
+    action: string,
+    decide: (row: DeskRow, now: Date, access: DeskAccess) => Updateable<Database["booking"]> | null,
+  ): Promise<DeskBooking> {
+    const access = await this.access(actor, venueId, GATE);
+    const now = this.clock.now();
+    await this.db.transaction().execute(async (trx) => {
+      const locked = await trx
+        .selectFrom("booking")
+        .innerJoin("court", "court.id", "booking.court_id")
+        .select("booking.id")
+        .where("booking.id", "=", bookingId)
+        .where("court.venue_id", "=", venueId)
+        .forUpdate("booking")
+        .executeTakeFirst();
+      if (!locked) throw new NotFoundException("Booking not found");
+      const before = await selectDesk(trx, venueId, now)
+        .where("booking.id", "=", bookingId)
+        .executeTakeFirst();
+      if (!before) throw new ConflictException(ENDED.EXPIRED);
+      const set = decide(before, now, access);
+      if (!set) return;
+      await trx.updateTable("booking").set(set).where("id", "=", bookingId).execute();
+      const snapshot = (row: DeskRow) => ({
+        status: row.status,
+        paymentStatus: row.paymentStatus,
+        paymentMode: row.paymentMode,
+        checkedInAt: row.checkedInAt?.toISOString() ?? null,
+      });
+      const after = await selectDesk(trx, venueId, now)
+        .where("booking.id", "=", bookingId)
+        .executeTakeFirstOrThrow();
+      await this.audit.record(trx, actor, {
+        organisationId: access.organisationId,
+        action,
+        entityType: "booking",
+        entityId: bookingId,
+        before: snapshot(before),
+        after: snapshot(after),
+      });
+    });
+    const row = await selectDesk(this.db, venueId, now)
+      .where("booking.id", "=", bookingId)
+      .executeTakeFirstOrThrow();
+    return toDesk(row, access);
+  }
+
+  private requireConfirmed(row: DeskRow) {
+    const ended = ENDED[row.status];
+    if (ended) throw new ConflictException(ended);
   }
 
   /** A returning player's name, found by phone across the organisation's venues. */
@@ -430,7 +600,11 @@ export class DeskService {
     };
   }
 
-  private async access(actor: Actor, venueId: string): Promise<DeskAccess> {
+  private async access(
+    actor: Actor,
+    venueId: string,
+    areas: readonly StaffAccess[] = ["bookings"],
+  ): Promise<DeskAccess> {
     const venue = await this.db
       .selectFrom("venue")
       .select(["organisation_id as organisationId", "timezone"])
@@ -445,8 +619,12 @@ export class DeskService {
         throw err instanceof NotFoundException ? new NotFoundException("Venue not found") : err;
       });
     if (!canSeeVenue(membership, venueId)) throw new NotFoundException("Venue not found");
-    if (membership.role === "STAFF" && !membership.access.includes("bookings")) {
-      throw new ForbiddenException("You don't have access to bookings");
+    if (membership.role === "STAFF" && !areas.some((area) => membership.access.includes(area))) {
+      throw new ForbiddenException(
+        areas.includes("checkin")
+          ? "You don't have access to check-in"
+          : "You don't have access to bookings",
+      );
     }
     return {
       organisationId: venue.organisationId,

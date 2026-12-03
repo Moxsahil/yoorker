@@ -1,5 +1,5 @@
 import type { Tone } from "@/kit/ui-patterns/status-badge";
-import type { BookingSource, BookingStatus, PaymentStatus } from "@/lib/yoorker";
+import type { BookingSource, BookingStatus, DeskBooking, PaymentStatus } from "@/lib/yoorker";
 
 export const BOOKING: Record<BookingStatus, { label: string; tone: Tone }> = {
   HELD: { label: "Being booked", tone: "warning" },
@@ -20,3 +20,9 @@ export const SOURCE: Record<BookingSource, string> = {
   WALK_IN: "Walk-in",
   PHONE: "Phone",
 };
+
+export function bookingBadge(b: Pick<DeskBooking, "status" | "checkedInAt">) {
+  return b.status === "CONFIRMED" && b.checkedInAt
+    ? { label: "Checked in", tone: "success" as Tone }
+    : BOOKING[b.status];
+}

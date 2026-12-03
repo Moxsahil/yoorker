@@ -19,6 +19,7 @@ import { StatusBadge, type Tone } from "@/kit/ui-patterns/status-badge";
 import { Widget } from "@/kit/widgets/widget";
 import { api } from "@/lib/api";
 import { demoBookings, type DemoBooking } from "@/lib/demo-data";
+import { useLiveBookings } from "@/lib/bookings";
 import { useManualBookings } from "@/lib/manual-bookings";
 import { useCurrentVenue } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -32,6 +33,7 @@ import {
 } from "@/lib/yoorker";
 import { DEV_NOTES } from "@/lib/dev-notes";
 
+import { ArrivalsWidget } from "./arrivals";
 import { LiveBadge, NoVenue } from "./common";
 import { LiveSkeleton } from "./page-skeletons";
 
@@ -352,6 +354,7 @@ export function LivePage() {
     return () => clearInterval(timer);
   }, []);
   const today = todayAt(venue?.timezone);
+  useLiveBookings(venue?.id);
   const manual = useManualBookings((state) => state.bookings);
   const grids = useQueries({
     queries: courts.map((court) => ({
@@ -437,6 +440,8 @@ export function LivePage() {
           </span>
         </div>
       </Widget>
+
+      <ArrivalsWidget venueId={venue.id} />
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {courts.map((court, i) => (

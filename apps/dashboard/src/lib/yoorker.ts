@@ -202,6 +202,15 @@ export interface DeskBooking {
   priceRuleName: string | null;
   createdAt: string;
   statusChangedAt: string;
+  checkedInAt: string | null;
+  checkedInBy: string | null;
+}
+
+export interface Arrivals {
+  venueId: string;
+  timezone: string;
+  date: string;
+  bookings: DeskBooking[];
 }
 
 export interface DeskSlot extends Slot {
