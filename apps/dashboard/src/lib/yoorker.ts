@@ -213,6 +213,38 @@ export interface Arrivals {
   bookings: DeskBooking[];
 }
 
+export type LiveState = "IN_PLAY" | "BEING_BOOKED" | "FREE" | "UNAVAILABLE";
+export type UnavailableReason = "BLOCKED" | "CLOSED" | "TURNED_OFF";
+
+export interface LiveSegment {
+  startsAt: string;
+  endsAt: string;
+  kind: "FREE" | "BOOKED" | "HELD" | "BLOCKED";
+}
+
+export interface LiveCourt {
+  id: string;
+  name: string;
+  sports: Sport[];
+  isActive: boolean;
+  state: LiveState;
+  until: string | null;
+  unavailable: UnavailableReason | null;
+  block: { reason: BlockReason; note: string | null } | null;
+  booking: DeskBooking | null;
+  nextFreeAt: string | null;
+  upNext: DeskBooking[];
+  day: LiveSegment[];
+}
+
+export interface LiveBoard {
+  venueId: string;
+  timezone: string;
+  date: string;
+  now: string;
+  courts: LiveCourt[];
+}
+
 export interface DeskSlot extends Slot {
   started: boolean;
 }

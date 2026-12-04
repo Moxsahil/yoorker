@@ -10,6 +10,7 @@ import { EmptyState } from "@/kit/ui-patterns/query-state";
 import { ApiError } from "@/lib/api";
 import { loadDemoVenue } from "@/lib/seed";
 import { useCurrentVenue, useRefreshAll, useVenueChoice } from "@/lib/session";
+import { cn } from "@/lib/utils";
 import { DEV_NOTES } from "@/lib/dev-notes";
 
 export function SampleBadge({ sprint }: { sprint?: string }) {
@@ -35,6 +36,26 @@ export function LiveBadge() {
       <span className="size-1.5 rounded-full bg-current" aria-hidden />
       Live API
     </Badge>
+  );
+}
+
+export function ConnectionBadge({ connected }: { connected: boolean }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium",
+        connected ? "bg-success/10 text-success" : "bg-muted text-muted-foreground",
+      )}
+      title={connected ? "Bookings update by themselves" : "Reconnecting to live updates"}
+    >
+      <span
+        className={cn(
+          "size-1.5 rounded-full",
+          connected ? "animate-pulse bg-success" : "bg-muted-foreground",
+        )}
+      />
+      {connected ? "Live" : "Connecting"}
+    </span>
   );
 }
 

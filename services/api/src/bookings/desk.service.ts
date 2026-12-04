@@ -20,6 +20,7 @@ import {
   type DeskBookingInput,
   type DeskSlots,
   type DeskSlotsQuery,
+  type LiveBoard,
 } from "@yoorker/contracts";
 import type { BookingStatus, Database, Db, MemberRole, StaffAccess } from "@yoorker/db";
 import { sql, type Kysely, type Updateable } from "kysely";
@@ -34,6 +35,7 @@ import { localToUtc, utcToLocal } from "../schedule/local-time";
 import { parseClock, startsForDay } from "../schedule/schedule-rules";
 import { slotsForDay } from "../slots/slot-grid";
 import { SlotsService } from "../slots/slots.service";
+import { courtNow } from "./live-board";
 
 const ANY_MEMBER: readonly MemberRole[] = ["OWNER", "MANAGER", "STAFF"];
 
@@ -317,6 +319,86 @@ export class DeskService {
       timezone: access.timezone,
       date: today,
       bookings: rows.map((row) => toDesk(row, access)),
+    };
+  }
+
+  async live(actor: Actor, venueId: string): Promise<LiveBoard> {
+    const access = await this.access(actor, venueId, GATE);
+    const now = this.clock.now();
+    const today = utcToLocal(now, access.timezone).slice(0, 10);
+    const from = localToUtc(addDays(today, -1), 0, access.timezone);
+    const to = localToUtc(addDays(today, 2), 0, access.timezone);
+    const [courts, windows, blocks, bookings] = await Promise.all([
+      this.db
+        .selectFrom("court")
+        .select(["id", "name", "sports", "is_active as isActive"])
+        .where("venue_id", "=", venueId)
+        .orderBy("created_at")
+        .execute(),
+      this.db
+        .selectFrom("opening_hours")
+        .innerJoin("court", "court.id", "opening_hours.court_id")
+        .select([
+          "opening_hours.court_id as courtId",
+          "opening_hours.weekday",
+          "opening_hours.opens_minute as opensMinute",
+          "opening_hours.closes_minute as closesMinute",
+        ])
+        .where("court.venue_id", "=", venueId)
+        .execute(),
+      this.db
+        .selectFrom("blackout")
+        .innerJoin("court", "court.id", "blackout.court_id")
+        .select([
+          "blackout.court_id as courtId",
+          sql<Date>`lower(blackout.during)`.as("startsAt"),
+          sql<Date>`upper(blackout.during)`.as("endsAt"),
+          "blackout.reason",
+          "blackout.note",
+        ])
+        .where("court.venue_id", "=", venueId)
+        .where(sql<boolean>`blackout.during && tstzrange(${from}, ${to}, '[)')`)
+        .execute(),
+      selectDesk(this.db, venueId, now)
+        .where("booking.status", "in", ["CONFIRMED", "HELD", "COMPLETED"])
+        .where(sql<boolean>`booking.during && tstzrange(${from}, ${to}, '[)')`)
+        .orderBy(sql`lower(booking.during)`)
+        .execute(),
+    ]);
+    return {
+      venueId,
+      timezone: access.timezone,
+      date: today,
+      now: now.toISOString(),
+      courts: courts.map((court) => {
+        const live = courtNow({
+          now,
+          today,
+          timezone: access.timezone,
+          isActive: court.isActive,
+          windows: windows.filter((w) => w.courtId === court.id),
+          blocks: blocks.filter((b) => b.courtId === court.id),
+          bookings: bookings.filter((b) => b.courtId === court.id),
+        });
+        return {
+          id: court.id,
+          name: court.name,
+          sports: court.sports as LiveBoard["courts"][number]["sports"],
+          isActive: court.isActive,
+          state: live.state,
+          until: live.until?.toISOString() ?? null,
+          unavailable: live.unavailable,
+          block: live.block && { reason: live.block.reason, note: live.block.note },
+          booking: live.booking && toDesk(live.booking, access),
+          nextFreeAt: live.nextFreeAt?.toISOString() ?? null,
+          upNext: live.upNext.map((row) => toDesk(row, access)),
+          day: live.day.map((s) => ({
+            startsAt: s.startsAt.toISOString(),
+            endsAt: s.endsAt.toISOString(),
+            kind: s.kind,
+          })),
+        };
+      }),
     };
   }
 

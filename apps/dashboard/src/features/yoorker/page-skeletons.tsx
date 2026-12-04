@@ -222,7 +222,7 @@ export function LiveSkeleton() {
     <Page>
       <Header
         title="Live board"
-        description="What every court is doing right now. Updates every 30 seconds."
+        description="What every court is doing right now. Changes show up as they happen."
       />
       <Widget className="py-4">
         <div className="flex flex-wrap gap-6 px-(--card-spacing)">

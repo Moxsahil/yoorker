@@ -34,7 +34,7 @@ import {
 export interface BookingPrefill {
   courtId: string;
   date: string;
-  start: string;
+  start: string | null;
 }
 
 const MODES: { value: PaymentMode; label: string }[] = [
@@ -134,8 +134,9 @@ export function NewBookingDialog({
   );
   const shown = slots.data?.slots ?? [];
   const bookable = (s: DeskSlot) => s.status === "FREE" && s.pricePaise !== null;
-  const firstFree = shown.find(bookable)?.start ?? null;
-  if (start === null && firstFree !== null) setStart(firstFree);
+  const free = shown.filter(bookable);
+  const suggested = (free.filter((s) => s.started).at(-1) ?? free[0])?.start ?? null;
+  if (start === null && suggested !== null) setStart(suggested);
   const current = shown.find((s) => s.start === start);
   const picked = current && bookable(current) ? current : null;
 
@@ -159,7 +160,7 @@ export function NewBookingDialog({
   const slotError =
     current && !picked && !serverError
       ? `${clock12(current.start)} isn't free any more. Pick another time.`
-      : slots.data && shown.length > 0 && firstFree === null
+      : slots.data && shown.length > 0 && suggested === null
         ? "Every time left on this day is taken. Try another date or court."
         : tried && !picked
           ? "Pick a start time."

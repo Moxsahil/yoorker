@@ -10,9 +10,9 @@ import { toast } from "@/components/ui/toast";
 import { PageHeader } from "@/kit/ui-patterns/page-header";
 import { Segmented } from "@/kit/ui-patterns/segmented";
 import { Widget, WidgetHeader } from "@/kit/widgets/widget";
+import { useAccess } from "@/lib/access";
 import { api, ApiError } from "@/lib/api";
-import { demoBookings } from "@/lib/demo-data";
-import { useManualBookings } from "@/lib/manual-bookings";
+import { useBookingCalendar } from "@/lib/bookings";
 import { useCurrentVenue } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import {
@@ -27,9 +27,9 @@ import {
   type CourtPrices,
   type CourtSchedule,
   type CourtSlots,
+  type DeskBooking,
   type GridCell,
 } from "@/lib/yoorker";
-import { DEV_NOTES } from "@/lib/dev-notes";
 
 import { LiveBadge, NoVenue } from "./common";
 import { PricesCard } from "./prices-editor";
@@ -60,44 +60,39 @@ const CELL: Record<GridCell["status"], string> = {
 const LEGEND: { label: string; swatch: string }[] = [
   { label: "Free", swatch: "bg-success" },
   { label: "Booked", swatch: "bg-info" },
+  { label: "Being booked", swatch: "bg-warning" },
   { label: "Blocked", swatch: "bg-destructive" },
   { label: "Past", swatch: "bg-muted-foreground/40" },
 ];
 
-const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
-
-const clock = (minutes: number) =>
-  `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+const TAKES_COURT: DeskBooking["status"][] = ["CONFIRMED", "HELD", "COMPLETED"];
 
 function WeekGrid({
   courtId,
   venueId,
   timezone,
-  courtName,
-  courtNames,
 }: {
   courtId: string;
   venueId: string;
   timezone: string;
-  courtName: string;
-  courtNames: string[];
 }) {
   const client = useQueryClient();
   const today = todayAt(timezone);
-  const manual = useManualBookings((state) => state.bookings);
+  const { has } = useAccess();
+  const desk = useBookingCalendar(has("bookings") ? venueId : undefined, today, 7);
   const booked = useMemo(
     () =>
-      [...demoBookings(today, courtNames), ...manual].filter(
-        (b) => b.court === courtName && b.booking !== "CANCELLED",
+      (desk.data?.bookings ?? []).filter(
+        (b) => b.courtId === courtId && TAKES_COURT.includes(b.status),
       ),
-    [today, courtNames, courtName, manual],
+    [desk.data, courtId],
   );
-  const bookingAt = (date: string, start: string) => {
-    const at = minutesOf(start);
-    return booked.find(
-      (b) => b.date === date && minutesOf(b.start) <= at && at < minutesOf(b.start) + b.minutes,
+  const bookingAt = (cell: GridCell) =>
+    booked.find(
+      (b) =>
+        Date.parse(b.startsAt) < Date.parse(cell.endsAt) &&
+        Date.parse(cell.startsAt) < Date.parse(b.endsAt),
     );
-  };
   const [reason, setReason] = useState<BlockReason>("MAINTENANCE");
   const grid = useQuery({
     queryKey: ["grid", courtId, today, 7],
@@ -179,7 +174,6 @@ function WeekGrid({
             {label}
           </span>
         ))}
-        {DEV_NOTES && <span>· Bookings are sample data until Sprint 3</span>}
       </div>
       {!grid.data ? (
         <Skeleton className="m-(--card-spacing) h-96" />
@@ -219,42 +213,60 @@ function WeekGrid({
                     );
                     if (!cell) return <td key={day.date} className="rounded-md bg-muted/20" />;
                     const end = localDateTime(cell.endsAt, timezone).slice(11);
-                    const booking =
-                      cell.status === "FREE" || cell.status === "PAST"
-                        ? bookingAt(day.date, cell.start)
-                        : undefined;
-                    const status = booking ? "BOOKED" : cell.status;
-                    const first = booking && booking.start === cell.start;
-                    const bookingEnd = booking
-                      ? clock(minutesOf(booking.start) + booking.minutes)
-                      : "";
+                    const booking = cell.status === "BLOCKED" ? undefined : bookingAt(cell);
+                    const status = booking
+                      ? booking.status === "HELD"
+                        ? "HELD"
+                        : "BOOKED"
+                      : cell.status;
+                    const first =
+                      booking &&
+                      Date.parse(booking.startsAt) >= Date.parse(cell.startsAt) &&
+                      Date.parse(booking.startsAt) < Date.parse(cell.endsAt);
+                    const taken = Boolean(booking) || status === "BOOKED" || status === "HELD";
                     return (
                       <td key={day.date} className="p-0">
                         <button
                           type="button"
-                          onClick={() => !booking && click(cell)}
-                          disabled={cell.status === "PAST" || Boolean(booking)}
+                          onClick={() => !taken && click(cell)}
+                          disabled={cell.status === "PAST" || taken}
                           title={
                             booking
-                              ? `Booked ${booking.start}–${bookingEnd} · ${booking.customer} · ${booking.payment === "PAID" ? "paid" : "not paid"}`
-                              : cell.status === "BLOCKED"
-                                ? `${REASON_LABEL[cell.blockReason!]}: tap to unblock`
-                                : cell.status === "FREE"
-                                  ? `Free ${cell.start}–${end} · tap to block`
-                                  : "Past"
+                              ? booking.status === "HELD"
+                                ? `Being booked ${booking.start}–${booking.end}: a player is paying`
+                                : `Booked ${booking.start}–${booking.end} · ${booking.player.name ?? "Player"} · ${booking.paymentStatus === "PAID" ? "paid" : "not paid"}`
+                              : status === "BOOKED"
+                                ? "Booked"
+                                : status === "HELD"
+                                  ? "Being booked: a player is paying"
+                                  : cell.status === "BLOCKED"
+                                    ? `${REASON_LABEL[cell.blockReason!]}: tap to unblock`
+                                    : cell.status === "FREE"
+                                      ? `Free ${cell.start}–${end} · tap to block`
+                                      : "Past"
                           }
                           className={cn(
                             "h-8 w-full truncate rounded-md px-1.5 font-mono text-[11px] tabular-nums transition-colors disabled:cursor-default",
                             CELL[status],
                             booking && !first && "text-transparent",
-                            booking && cell.status === "PAST" && "opacity-60",
+                            booking && Date.parse(cell.endsAt) <= Date.now() && "opacity-60",
                           )}
                         >
                           {booking ? (
                             <>
-                              {booking.start}–{bookingEnd}
-                              <span className="font-sans"> · {booking.customer.split(" ")[0]}</span>
+                              {booking.start}–{booking.end}
+                              <span className="font-sans">
+                                {" "}
+                                ·{" "}
+                                {booking.status === "HELD"
+                                  ? "paying"
+                                  : (booking.player.name?.split(" ")[0] ?? "Booked")}
+                              </span>
                             </>
+                          ) : status === "BOOKED" || status === "HELD" ? (
+                            <span className="font-sans">
+                              {status === "HELD" ? "Being booked" : "Booked"}
+                            </span>
                           ) : cell.status === "BLOCKED" ? (
                             <span className="font-sans">{REASON_LABEL[cell.blockReason!]}</span>
                           ) : cell.status === "FREE" ? (
@@ -413,13 +425,7 @@ export function AvailabilityPage() {
         }
       />
 
-      <WeekGrid
-        courtId={courtId}
-        venueId={venue.id}
-        timezone={venue.timezone}
-        courtName={courts.find((c) => c.id === courtId)?.name ?? ""}
-        courtNames={courts.map((c) => c.name)}
-      />
+      <WeekGrid courtId={courtId} venueId={venue.id} timezone={venue.timezone} />
 
       <div className="grid gap-4 xl:grid-cols-3">
         {schedule.data && court ? (

@@ -244,3 +244,44 @@ export const arrivalsSchema = z.object({
   bookings: z.array(deskBookingSchema),
 });
 export type Arrivals = z.infer<typeof arrivalsSchema>;
+
+export const LIVE_STATES = ["IN_PLAY", "BEING_BOOKED", "FREE", "UNAVAILABLE"] as const;
+export const liveStateSchema = z.enum(LIVE_STATES);
+export type LiveState = z.infer<typeof liveStateSchema>;
+
+export const UNAVAILABLE_REASONS = ["BLOCKED", "CLOSED", "TURNED_OFF"] as const;
+export const unavailableReasonSchema = z.enum(UNAVAILABLE_REASONS);
+export type UnavailableReason = z.infer<typeof unavailableReasonSchema>;
+
+export const LIVE_SEGMENT_KINDS = ["FREE", "BOOKED", "HELD", "BLOCKED"] as const;
+export const liveSegmentSchema = z.object({
+  startsAt: z.iso.datetime(),
+  endsAt: z.iso.datetime(),
+  kind: z.enum(LIVE_SEGMENT_KINDS),
+});
+export type LiveSegment = z.infer<typeof liveSegmentSchema>;
+
+export const liveCourtSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  sports: z.array(sportSchema),
+  isActive: z.boolean(),
+  state: liveStateSchema,
+  until: z.iso.datetime().nullable(),
+  unavailable: unavailableReasonSchema.nullable(),
+  block: z.object({ reason: blockReasonSchema, note: z.string().nullable() }).nullable(),
+  booking: deskBookingSchema.nullable(),
+  nextFreeAt: z.iso.datetime().nullable(),
+  upNext: z.array(deskBookingSchema),
+  day: z.array(liveSegmentSchema),
+});
+export type LiveCourt = z.infer<typeof liveCourtSchema>;
+
+export const liveBoardSchema = z.object({
+  venueId: z.uuid(),
+  timezone: z.string(),
+  date: z.iso.date(),
+  now: z.iso.datetime(),
+  courts: z.array(liveCourtSchema),
+});
+export type LiveBoard = z.infer<typeof liveBoardSchema>;
