@@ -38,7 +38,7 @@ import { ArrivalsWidget } from "./arrivals";
 import { BookingDetails } from "./booking-details";
 import { PAYMENT, SOURCE } from "./booking-labels";
 import { ConnectionBadge, NoVenue } from "./common";
-import { timeIn, useNow, useRunGate } from "./gate-actions";
+import { gateState, timeIn, useNow, useRunGate } from "./gate-actions";
 import { NewBookingDialog, type BookingPrefill } from "./new-booking";
 import { LiveSkeleton } from "./page-skeletons";
 
@@ -157,7 +157,7 @@ function CourtCard({
   const b = court.booking;
   const start = b ? Date.parse(b.startsAt) : 0;
   const end = b ? Date.parse(b.endsAt) : 0;
-  const late = Math.floor((now - start) / 60_000);
+  const late = b && gateState(b, now) === "late" ? Math.floor((now - start) / 60_000) : 0;
 
   return (
     <Widget className="h-full">
@@ -213,8 +213,10 @@ function CourtCard({
               </span>
             ) : (
               <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm text-destructive">
-                  {late < 1 ? "Not checked in yet" : `Not checked in · ${late} min late`}
+                <span
+                  className={cn("text-sm", late > 0 ? "text-destructive" : "text-muted-foreground")}
+                >
+                  {late > 0 ? `Not checked in · ${late} min late` : "Not checked in yet"}
                 </span>
                 <Button
                   size="sm"
@@ -496,7 +498,7 @@ export function LivePage() {
               }
               onOpen={setOpen}
               onCheckIn={(b) => void run(b, { kind: "check-in", paymentMode: null })}
-              onWalkIn={(c) => setWalkIn({ courtId: c.id, date: today, start: null })}
+              onWalkIn={(c) => setWalkIn({ courtId: c.id, at: null })}
             />
           ))}
         </div>

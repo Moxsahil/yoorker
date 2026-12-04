@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { courtDurationSchema } from "./schedule";
+import { courtDurationSchema, dayScheduleSchema } from "./schedule";
 import { citySchema, courtSurfaceSchema, locationSchema, sportSchema } from "./venues";
 
 export const venuePageCourtSchema = z.object({
@@ -11,6 +11,7 @@ export const venuePageCourtSchema = z.object({
   startStepMinutes: z.int(),
   /** Empty until the owner sets this court's hours; such a court can't be booked yet. */
   durations: z.array(courtDurationSchema),
+  days: z.array(dayScheduleSchema).default([]),
   /** The lowest hourly price of the court's base price and hourly rules. */
   fromPricePerHourPaise: z.int().nullable(),
 });

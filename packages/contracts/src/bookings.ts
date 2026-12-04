@@ -32,7 +32,7 @@ export const HOLD_MINUTES = 5;
 
 export const createBookingSchema = z.object({
   date: z.iso.date(),
-  start: clockTimeSchema,
+  startsAt: z.iso.datetime(),
   minutes: bookingMinutesSchema,
   sport: sportSchema.optional(),
   idempotencyKey: z
@@ -177,7 +177,7 @@ export const createDeskBookingSchema = z
   .object({
     courtId: z.uuid(),
     date: z.iso.date(),
-    start: clockTimeSchema,
+    startsAt: z.iso.datetime(),
     minutes: bookingMinutesSchema,
     sport: sportSchema.optional(),
     source: z.enum(DESK_SOURCES).default("WALK_IN"),

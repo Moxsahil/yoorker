@@ -126,6 +126,51 @@ describe("public venue page (TURF-205)", () => {
     });
   });
 
+  it("lists each court's opening hours, including nights past midnight", async () => {
+    await t
+      .http()
+      .put(`/courts/${boxId}/schedule`)
+      .set("Cookie", owner.cookie)
+      .send({
+        startStepMinutes: 60,
+        durations: [{ minutes: 60 }],
+        days: [
+          { weekday: 1, windows: [{ opens: "18:00", closes: "02:00" }] },
+          {
+            weekday: 6,
+            windows: [
+              { opens: "16:00", closes: "20:00" },
+              { opens: "06:00", closes: "10:00" },
+            ],
+          },
+        ],
+      })
+      .expect(200);
+    const venue = venuePageSchema.parse((await page("green-arena-page").expect(200)).body);
+    const [turf, box] = venue.courts;
+    expect(turf!.days).toEqual(
+      [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
+        weekday,
+        windows: [{ opens: "00:00", closes: "00:00" }],
+      })),
+    );
+    expect(box!.days).toEqual([
+      { weekday: 1, windows: [{ opens: "18:00", closes: "02:00" }] },
+      { weekday: 2, windows: [] },
+      { weekday: 3, windows: [] },
+      { weekday: 4, windows: [] },
+      { weekday: 5, windows: [] },
+      {
+        weekday: 6,
+        windows: [
+          { opens: "06:00", closes: "10:00" },
+          { opens: "16:00", closes: "20:00" },
+        ],
+      },
+      { weekday: 7, windows: [] },
+    ]);
+  });
+
   it("leaves out courts the owner switched off", async () => {
     await t
       .http()

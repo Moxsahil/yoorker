@@ -41,17 +41,12 @@ export class SlotsService {
     if (!court) throw new NotFoundException("Court not found");
 
     const now = this.clock.now();
-    const today = utcToLocal(now, court.timezone).slice(0, 10);
-    if (query.date < today || query.date > addDays(today, BOOKING_WINDOW_DAYS)) {
-      throw new BadRequestException(
-        `Pick a date from today up to ${BOOKING_WINDOW_DAYS} days ahead`,
-      );
-    }
+    this.requireDate(query.date, court.timezone, now);
     await this.requireBookingLength(court.id, query.minutes, query.sport);
     const calendar = await this.calendar(court.id, court.timezone, query.date, query.date, now);
     const packagePrice = await packagePriceFor(this.db, court.id, query.minutes, query.sport);
     const slots = slotsForDay(calendar, query.date, query.minutes, packagePrice, now).filter(
-      (slot) => slot.status !== "PAST",
+      (slot) => Date.parse(slot.startsAt) >= now.getTime(),
     );
     return {
       courtId: court.id,
@@ -95,6 +90,16 @@ export class SlotsService {
     const calendar = await this.calendar(courtId, timezone, today, addDays(today, days - 1), now);
     const packagePrice = await packagePriceFor(this.db, courtId, minutes, options.sport);
     return nextFree(calendar, today, minutes, packagePrice, now, { ...options, days });
+  }
+
+  requireDate(date: string, timezone: string, now: Date): void {
+    const today = utcToLocal(now, timezone).slice(0, 10);
+    // Yesterday too: a window that runs past midnight still belongs to the day it opened.
+    if (date < addDays(today, -1) || date > addDays(today, BOOKING_WINDOW_DAYS)) {
+      throw new BadRequestException(
+        `Pick a date from today up to ${BOOKING_WINDOW_DAYS} days ahead`,
+      );
+    }
   }
 
   async requireBookingLength(courtId: string, minutes: number, sport?: string): Promise<void> {

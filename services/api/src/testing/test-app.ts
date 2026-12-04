@@ -84,6 +84,9 @@ export class FakePhotoStorage implements PhotoStorage {
   }
 }
 
+export const istAt = (date: string, time: string): string =>
+  new Date(`${date}T${time}:00+05:30`).toISOString();
+
 /** A clock that stays where a test puts it. Starts on Monday 14 Dec 2026, 06:00 IST. */
 export class FakeClock implements Clock {
   private current = new Date("2026-12-14T00:30:00Z");

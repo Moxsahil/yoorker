@@ -2,7 +2,7 @@ import type { AddressInfo } from "node:net";
 import { courtSchema, organisationSchema, venueSchema } from "@yoorker/contracts";
 import { sql } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createTestApp, type TestApp } from "../testing/test-app";
+import { createTestApp, istAt, type TestApp } from "../testing/test-app";
 
 let t: TestApp;
 let base: string;
@@ -36,7 +36,13 @@ const hold = (
   start: string,
   minutes = 60,
   key = `race-key-${++keys}`,
-) => post(`/courts/${courtId}/bookings`, cookie, { date, start, minutes, idempotencyKey: key });
+) =>
+  post(`/courts/${courtId}/bookings`, cookie, {
+    date,
+    startsAt: istAt(date, start),
+    minutes,
+    idempotencyKey: key,
+  });
 
 const count = (replies: Reply[], status: number) =>
   replies.filter((r) => r.status === status).length;

@@ -9,7 +9,7 @@ import {
 } from "@yoorker/contracts";
 import { sql } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createTestApp, type TestApp } from "../testing/test-app";
+import { createTestApp, istAt, type TestApp } from "../testing/test-app";
 
 let t: TestApp;
 let owner: { userId: string; cookie: string };
@@ -25,7 +25,7 @@ let keys = 0;
 const MONDAY = "2026-12-14";
 const MONDAY_6AM = "2026-12-14T00:30:00Z";
 
-const book = (body: Record<string, unknown>, cookie = owner.cookie) =>
+const book = ({ start, ...body }: Record<string, unknown>, cookie = owner.cookie) =>
   t
     .http()
     .post(`/venues/${venueId}/bookings`)
@@ -39,8 +39,22 @@ const book = (body: Record<string, unknown>, cookie = owner.cookie) =>
       paid: true,
       paymentMode: "CASH",
       idempotencyKey: `desk-key-${++keys}`,
+      ...(typeof start === "string"
+        ? { startsAt: istAt((body.date as string | undefined) ?? MONDAY, start) }
+        : {}),
       ...body,
     });
+
+const deskSlots = async (court: string, date: string) =>
+  deskSlotsSchema.parse(
+    (
+      await t
+        .http()
+        .get(`/venues/${venueId}/bookings/slots?courtId=${court}&date=${date}&minutes=60`)
+        .set("Cookie", owner.cookie)
+        .expect(200)
+    ).body,
+  );
 
 async function venueWithCourt(organisationId: string, slug: string) {
   const venue = await t
@@ -226,21 +240,13 @@ describe("walk-in and phone bookings (TURF-305)", () => {
     await book({ start: "14:00", playerPhone: "12345" }).expect(400);
     await book({ start: "14:00", playerName: "  " }).expect(400);
     await book({ start: "14:00", discountPaise: 150 }).expect(400);
-    await book({ start: "14:00", date: "2026-12-13" }).expect(400);
+    await book({ start: "14:00", date: "2026-12-12" }).expect(400);
     await book({ start: "14:00", courtId: otherCourtId }).expect(404);
   });
 
   it("can book the slot already under way for a group at the gate", async () => {
     t.clock.set("2026-12-14T00:50:00Z"); // 06:20 IST
-    const free = deskSlotsSchema.parse(
-      (
-        await t
-          .http()
-          .get(`/venues/${venueId}/bookings/slots?courtId=${courtId}&date=${MONDAY}&minutes=60`)
-          .set("Cookie", owner.cookie)
-          .expect(200)
-      ).body,
-    );
+    const free = await deskSlots(courtId, MONDAY);
     expect(free.slots[0]).toMatchObject({ start: "06:00", status: "FREE", started: true });
     expect(free.slots.find((s) => s.start === "07:00")).toMatchObject({ status: "BOOKED" });
     await book({ start: "06:00", playerName: "Gate group" }).expect(201);
@@ -248,6 +254,98 @@ describe("walk-in and phone bookings (TURF-305)", () => {
     expect((await book({ start: "06:00" }).expect(400)).body.message).toBe(
       "That time is already over",
     );
+  });
+
+  it("checks in a paid walk-in whose time has started, and no one else", async () => {
+    t.clock.set("2026-12-14T05:00:00Z"); // 10:30 IST
+    const paid = await book({ start: "10:00", playerName: "Paid group" }).expect(201);
+    expect(deskBookingSchema.parse(paid.body)).toMatchObject({
+      checkedInAt: "2026-12-14T05:00:00.000Z",
+      checkedInBy: "Staff",
+    });
+    const next = await book({ start: "11:00", playerName: "Next group" }).expect(201);
+    expect(next.body.checkedInAt).toBeNull();
+
+    t.clock.set("2026-12-14T08:40:00Z"); // 14:10 IST
+    const owing = await book({ start: "14:00", paid: false, paymentMode: null }).expect(201);
+    expect(owing.body.checkedInAt).toBeNull();
+
+    t.clock.set("2026-12-14T10:40:00Z"); // 16:10 IST
+    const phoned = await book({ start: "16:00", source: "PHONE" }).expect(201);
+    expect(phoned.body.checkedInAt).toBeNull();
+  });
+
+  it("books after midnight in a window that opened the evening before", async () => {
+    const created = await t
+      .http()
+      .post(`/venues/${venueId}/courts`)
+      .set("Cookie", owner.cookie)
+      .send({ name: "Night turf", sports: ["FOOTBALL"], surface: "ARTIFICIAL_TURF", capacity: 14 })
+      .expect(201);
+    const night = courtSchema.parse(created.body).id;
+    await t
+      .http()
+      .put(`/courts/${night}/schedule`)
+      .set("Cookie", owner.cookie)
+      .send({
+        startStepMinutes: 30,
+        durations: [{ minutes: 60 }],
+        days: [
+          {
+            weekday: 1,
+            windows: [
+              { opens: "00:00", closes: "03:00" },
+              { opens: "18:00", closes: "02:00" },
+            ],
+          },
+        ],
+      })
+      .expect(200);
+    await t
+      .http()
+      .put(`/courts/${night}/prices`)
+      .set("Cookie", owner.cookie)
+      .send({ basePricePerHourPaise: 120_000, rules: [] })
+      .expect(200);
+
+    t.clock.set("2026-12-14T18:00:00Z"); // Monday 23:30 IST
+    const morning = await book({ courtId: night, startsAt: istAt(MONDAY, "00:00") }).expect(400);
+    expect(morning.body.message).toBe("That time is already over");
+    const tonight = await book({
+      courtId: night,
+      startsAt: istAt("2026-12-15", "00:00"),
+      playerName: "Night Owls",
+      playerPhone: null,
+      paid: false,
+      paymentMode: null,
+    }).expect(201);
+    expect(deskBookingSchema.parse(tonight.body)).toMatchObject({
+      date: "2026-12-15",
+      start: "00:00",
+      end: "01:00",
+      pricePaise: 120_000,
+    });
+
+    t.clock.set("2026-12-14T19:40:00Z"); // Tuesday 01:10 IST
+    const left = await deskSlots(night, MONDAY);
+    expect(left.slots.map((s) => [s.start, s.status, s.started])).toEqual([
+      ["00:30", "BOOKED", false],
+      ["01:00", "FREE", true],
+    ]);
+    const walkIn = await book({
+      courtId: night,
+      startsAt: istAt("2026-12-15", "01:00"),
+      playerPhone: null,
+    }).expect(201);
+    expect(walkIn.body).toMatchObject({ start: "01:00", checkedInAt: "2026-12-14T19:40:00.000Z" });
+
+    t.clock.set("2026-12-14T20:40:00Z"); // Tuesday 02:10 IST
+    expect((await deskSlots(night, MONDAY)).slots).toEqual([]);
+    await book({
+      courtId: night,
+      date: "2026-12-13",
+      startsAt: istAt("2026-12-13", "18:00"),
+    }).expect(400);
   });
 
   it("finds a returning player by phone number", async () => {

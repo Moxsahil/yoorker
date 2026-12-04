@@ -15,6 +15,7 @@ import type { BlockReason, Database, Db, MemberRole } from "@yoorker/db";
 import { sql, type Kysely } from "kysely";
 import { AuditService } from "../audit/audit.service";
 import type { Actor } from "../common/actor";
+import { CLOCK, type Clock } from "../common/clock";
 import { DB } from "../database/database.module";
 import { localDateTimeToUtc, localToUtc, utcToLocal } from "../schedule/local-time";
 import { VenuesService } from "../venues/venues.service";
@@ -68,6 +69,7 @@ function toBlock(row: BlockRow, timeZone: string): Block {
 export class BlocksService {
   constructor(
     @Inject(DB) private readonly db: Db,
+    @Inject(CLOCK) private readonly clock: Clock,
     private readonly venues: VenuesService,
     private readonly audit: AuditService,
   ) {}
@@ -180,6 +182,9 @@ export class BlocksService {
     const court = await this.venues.getCourtAccess(actor, row.courtId, ANY_MEMBER).catch(notFound);
     if (row.createdBy !== actor.userId) {
       await this.venues.getCourtAccess(actor, row.courtId, MANAGERS);
+    }
+    if (row.endsAt.getTime() <= this.clock.now().getTime()) {
+      throw new ConflictException("This block is already over, so it stays on the record");
     }
     await this.db.transaction().execute(async (trx) => {
       await trx.deleteFrom("blackout").where("id", "=", blockId).execute();

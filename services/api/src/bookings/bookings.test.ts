@@ -9,7 +9,7 @@ import {
 import type { PgBoss } from "pg-boss";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { JOBS } from "../jobs/jobs.module";
-import { createTestApp, type TestApp } from "../testing/test-app";
+import { createTestApp, istAt, type TestApp } from "../testing/test-app";
 import { HoldExpiry, SWEEP_HOLDS } from "./hold-expiry";
 
 let t: TestApp;
@@ -30,12 +30,21 @@ const SIX_MINUTES_LATER = "2026-12-14T00:36:00Z";
 
 const key = () => `test-key-${++keys}`;
 
-const hold = (body: Record<string, unknown>, cookie = player.cookie, court = courtId) =>
+const hold = (
+  { start, ...body }: Record<string, unknown>,
+  cookie = player.cookie,
+  court = courtId,
+) =>
   t
     .http()
     .post(`/courts/${court}/bookings`)
     .set("Cookie", cookie)
-    .send({ minutes: 60, idempotencyKey: key(), ...body });
+    .send({
+      minutes: 60,
+      idempotencyKey: key(),
+      ...(typeof start === "string" ? { startsAt: istAt(body.date as string, start) } : {}),
+      ...body,
+    });
 
 async function createCourt(name: string, sports: string[]): Promise<string> {
   const res = await t
@@ -186,7 +195,7 @@ describe("holding a slot (TURF-302)", () => {
   it("only offers real slots: dates, start times, lengths, sports and prices", async () => {
     const message = async (body: Record<string, unknown>, court = courtId) =>
       (await hold(body, player.cookie, court).expect(400)).body.message;
-    expect(await message({ date: "2026-12-13", start: "10:00" })).toMatch(/from today/);
+    expect(await message({ date: "2026-12-12", start: "10:00" })).toMatch(/from today/);
     expect(await message({ date: "2027-01-20", start: "10:00" })).toMatch(/30 days ahead/);
     expect(await message({ date: MONDAY, start: "06:00" })).toBe("That time has already started");
     expect(await message({ date: MONDAY, start: "10:15" })).toBe(
@@ -214,7 +223,7 @@ describe("holding a slot (TURF-302)", () => {
     await t
       .http()
       .post(`/courts/${courtId}/bookings`)
-      .send({ date: MONDAY, start: "12:00", minutes: 60, idempotencyKey: key() })
+      .send({ date: MONDAY, startsAt: istAt(MONDAY, "12:00"), minutes: 60, idempotencyKey: key() })
       .expect(401);
     await t
       .http()
@@ -356,5 +365,83 @@ describe("expiring holds (TURF-303)", () => {
     t.clock.set(SIX_MINUTES_LATER);
     await boss.send(SWEEP_HOLDS);
     await expect.poll(() => status(id), { timeout: 15_000, interval: 250 }).toBe("EXPIRED");
+  });
+});
+
+describe("late at night", () => {
+  let nightId: string;
+
+  beforeAll(async () => {
+    const res = await t
+      .http()
+      .post(`/venues/${venueId}/courts`)
+      .set("Cookie", owner.cookie)
+      .send({ name: "Night turf", sports: ["FOOTBALL"], surface: "ARTIFICIAL_TURF", capacity: 14 })
+      .expect(201);
+    nightId = courtSchema.parse(res.body).id;
+    await t
+      .http()
+      .put(`/courts/${nightId}/schedule`)
+      .set("Cookie", owner.cookie)
+      .send({
+        startStepMinutes: 30,
+        durations: [{ minutes: 60 }],
+        days: [
+          {
+            weekday: 1,
+            windows: [
+              { opens: "00:00", closes: "03:00" },
+              { opens: "18:00", closes: "02:00" },
+            ],
+          },
+        ],
+      })
+      .expect(200);
+    await t
+      .http()
+      .put(`/courts/${nightId}/prices`)
+      .set("Cookie", owner.cookie)
+      .send({ basePricePerHourPaise: 120_000, rules: [] })
+      .expect(200);
+  });
+
+  it("books 00:30 of Monday night, not the 00:30 that started Monday", async () => {
+    const res = await hold(
+      { date: MONDAY, startsAt: istAt(TUESDAY, "00:30") },
+      player.cookie,
+      nightId,
+    ).expect(201);
+    expect(bookingSchema.parse(res.body)).toMatchObject({
+      date: TUESDAY,
+      start: "00:30",
+      end: "01:30",
+      startsAt: "2026-12-14T19:00:00.000Z",
+      pricePaise: 120_000,
+    });
+    const morning = await hold(
+      { date: MONDAY, startsAt: istAt(MONDAY, "00:30") },
+      player.cookie,
+      nightId,
+    ).expect(400);
+    expect(morning.body.message).toBe("That time has already started");
+  });
+
+  it("sells the rest of Monday night after midnight, and nothing once it closes", async () => {
+    t.clock.set("2026-12-14T19:10:00Z"); // Tuesday 00:40 IST
+    const left = courtSlotsSchema.parse(
+      (await t.http().get(`/courts/${nightId}/slots?date=${MONDAY}&minutes=60`).expect(200)).body,
+    );
+    expect(left.slots.map((s) => s.start)).toEqual(["01:00"]);
+    await hold({ date: MONDAY, startsAt: istAt(TUESDAY, "01:00") }, player.cookie, nightId).expect(
+      201,
+    );
+
+    t.clock.set("2026-12-14T20:40:00Z"); // Tuesday 02:10 IST
+    const closed = courtSlotsSchema.parse(
+      (await t.http().get(`/courts/${nightId}/slots?date=${MONDAY}&minutes=60`).expect(200)).body,
+    );
+    expect(closed.slots).toEqual([]);
+    const gone = await t.http().get(`/courts/${nightId}/slots?date=2026-12-13&minutes=60`);
+    expect(gone.status).toBe(400);
   });
 });

@@ -4,6 +4,7 @@ import type { Db } from "@yoorker/db";
 import { sql } from "kysely";
 import { DB } from "../database/database.module";
 import { DisabledPhotoStorage, PHOTO_STORAGE, type PhotoStorage } from "../photos/photo-storage";
+import { toDays } from "../schedule/schedule-rules";
 
 @Injectable()
 export class VenuePageService {
@@ -66,12 +67,22 @@ export class VenuePageService {
       .execute();
     if (courts.length === 0) return [];
     const ids = courts.map((c) => c.id);
-    const [durations, hourly] = await Promise.all([
+    const [durations, windows, hourly] = await Promise.all([
       this.db
         .selectFrom("court_duration")
         .select(["court_id", "minutes", "label", "sport", "price_paise as pricePaise"])
         .where("court_id", "in", ids)
         .orderBy("position")
+        .execute(),
+      this.db
+        .selectFrom("opening_hours")
+        .select([
+          "court_id",
+          "weekday",
+          "opens_minute as opensMinute",
+          "closes_minute as closesMinute",
+        ])
+        .where("court_id", "in", ids)
         .execute(),
       this.db
         .selectFrom("price_rule")
@@ -90,6 +101,7 @@ export class VenuePageService {
         durations: durations
           .filter((d) => d.court_id === court.id)
           .map(({ minutes, label, sport, pricePaise }) => ({ minutes, label, sport, pricePaise })),
+        days: toDays(windows.filter((w) => w.court_id === court.id)),
         fromPricePerHourPaise: prices.length > 0 ? Math.min(...prices) : null,
       };
     });
