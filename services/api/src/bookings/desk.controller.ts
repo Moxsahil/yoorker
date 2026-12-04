@@ -28,6 +28,7 @@ import {
   type DeskBookingInput,
   type DeskSlots,
   type DeskSlotsQuery,
+  type LiveBoard,
 } from "@yoorker/contracts";
 import type { Response } from "express";
 import { CurrentActor, type Actor } from "../common/actor";
@@ -91,6 +92,11 @@ export class DeskController {
   @Get("arrivals")
   arrivals(@CurrentActor() actor: Actor, @Param("venueId", id) venueId: string): Promise<Arrivals> {
     return this.desk.arrivals(actor, venueId);
+  }
+
+  @Get("live")
+  live(@CurrentActor() actor: Actor, @Param("venueId", id) venueId: string): Promise<LiveBoard> {
+    return this.desk.live(actor, venueId);
   }
 
   @Post("bookings/:bookingId/check-in")

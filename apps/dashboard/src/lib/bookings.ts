@@ -17,6 +17,7 @@ import type {
   CustomerLookup,
   DeskBooking,
   DeskSlots,
+  LiveBoard,
   NewDeskBooking,
   PaymentMode,
   PaymentStatus,
@@ -114,6 +115,17 @@ export function useArrivals(venueId: string | undefined) {
     queryFn: () => api<Arrivals>(`/venues/${venueId}/arrivals`),
     enabled: Boolean(venueId),
     staleTime: 30_000,
+    refetchInterval: 60_000,
+    retry: retryServerErrors,
+  });
+}
+
+export function useLiveBoard(venueId: string | undefined) {
+  return useQuery({
+    queryKey: ["desk", venueId, "live"],
+    queryFn: () => api<LiveBoard>(`/venues/${venueId}/live`),
+    enabled: Boolean(venueId),
+    staleTime: 15_000,
     refetchInterval: 60_000,
     retry: retryServerErrors,
   });
