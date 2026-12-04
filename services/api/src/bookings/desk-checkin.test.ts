@@ -7,7 +7,7 @@ import {
 } from "@yoorker/contracts";
 import { sql } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createTestApp, type TestApp } from "../testing/test-app";
+import { createTestApp, istAt, type TestApp } from "../testing/test-app";
 import { HoldExpiry } from "./hold-expiry";
 
 let t: TestApp;
@@ -24,7 +24,7 @@ let keys = 0;
 const MONDAY = "2026-12-14";
 const MONDAY_6AM = "2026-12-14T00:30:00Z";
 
-const book = async (body: Record<string, unknown>, cookie = owner.cookie) =>
+const book = async ({ start, ...body }: Record<string, unknown>, cookie = owner.cookie) =>
   t
     .http()
     .post(`/venues/${venueId}/bookings`)
@@ -38,6 +38,7 @@ const book = async (body: Record<string, unknown>, cookie = owner.cookie) =>
       paid: true,
       paymentMode: "CASH",
       idempotencyKey: `gate-key-${++keys}`,
+      startsAt: istAt((body.date as string | undefined) ?? MONDAY, start as string),
       ...body,
     })
     .expect(201)

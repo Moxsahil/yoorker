@@ -6,11 +6,12 @@ import { VenueArt } from "../../components/venue-art";
 import { getSlots, getVenuePage } from "../../lib/api";
 import {
   lowestHourly,
+  operatingDate,
   placeLine,
   rupees,
   SPORT_NAMES,
   sportsLine,
-  todayIn,
+  wallTime,
 } from "../../lib/format";
 import { SlotPicker, type PickerStart } from "./slot-picker";
 
@@ -43,18 +44,19 @@ export default async function VenueRoute({ params }: Props) {
   const venue = await getVenuePage((await params).slug);
   if (!venue) notFound();
 
-  const today = todayIn(venue.timezone);
+  const now = wallTime(venue.timezone);
   const first = venue.courts.find((c) => c.durations.length > 0);
   let start: PickerStart | null = null;
   if (first) {
     const duration = first.durations[0]!;
+    const date = operatingDate(first, now);
     const slots = await getSlots({
       courtId: first.id,
-      date: today,
+      date,
       minutes: duration.minutes,
       sport: duration.sport,
     }).catch(() => null);
-    start = { courtId: first.id, date: today, durationIndex: 0, slots };
+    start = { courtId: first.id, date, durationIndex: 0, slots };
   }
 
   const sports = [...new Set(venue.courts.flatMap((c) => c.sports))];
@@ -116,7 +118,7 @@ export default async function VenueRoute({ params }: Props) {
 
           <div className="side">
             {start ? (
-              <SlotPicker venue={venue} today={today} start={start} />
+              <SlotPicker venue={venue} now={now} start={start} />
             ) : (
               <section className="card book">
                 <div className="book-body">

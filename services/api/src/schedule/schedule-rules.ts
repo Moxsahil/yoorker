@@ -124,6 +124,16 @@ export function checkSchedule(
   return { windows, issues };
 }
 
+export function toDays(windows: StoredWindow[]): DaySchedule[] {
+  return [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
+    weekday,
+    windows: windows
+      .filter((w) => w.weekday === weekday)
+      .sort((a, b) => a.opensMinute - b.opensMinute)
+      .map((w) => ({ opens: formatClock(w.opensMinute), closes: formatClock(w.closesMinute) })),
+  }));
+}
+
 export function toCourtSchedule(args: {
   courtId: string;
   timezone: string;
@@ -131,13 +141,7 @@ export function toCourtSchedule(args: {
   windows: StoredWindow[];
   durations: CourtDuration[];
 }): CourtSchedule {
-  const days: DaySchedule[] = [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
-    weekday,
-    windows: args.windows
-      .filter((w) => w.weekday === weekday)
-      .sort((a, b) => a.opensMinute - b.opensMinute)
-      .map((w) => ({ opens: formatClock(w.opensMinute), closes: formatClock(w.closesMinute) })),
-  }));
+  const days = toDays(args.windows);
   const alwaysOpen =
     args.windows.length === 7 &&
     args.windows.every((w) => w.opensMinute === 0 && w.closesMinute === DAY);

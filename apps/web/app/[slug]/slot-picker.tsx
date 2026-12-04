@@ -15,9 +15,12 @@ import {
   clock,
   dayLabels,
   lengthLabel,
+  operatingDate,
   rupees,
   SPORT_NAMES,
   SURFACE_NAMES,
+  todayIn,
+  type WallTime,
 } from "../../lib/format";
 
 type Court = VenuePage["courts"][number];
@@ -38,14 +41,11 @@ const GROUPS: { name: string; icon: IconName; until: number }[] = [
   { name: "Night", icon: "moon", until: Infinity },
 ];
 
-function groupSlots(slots: Slot[]) {
+function groupSlots({ slots, date, timezone }: CourtSlots) {
   const groups = GROUPS.map((g) => ({ ...g, slots: [] as Slot[] }));
-  let afterMidnight = false;
-  let lastHour = -1;
   for (const slot of slots) {
     const hour = Number(slot.start.slice(0, 2));
-    if (hour < lastHour) afterMidnight = true;
-    lastHour = hour;
+    const afterMidnight = todayIn(timezone, new Date(slot.startsAt)) > date;
     const group = afterMidnight ? groups[3]! : groups.find((g) => hour < g.until)!;
     group.slots.push(slot);
   }
@@ -59,13 +59,14 @@ function durationQuery(court: Court, index: number) {
 
 export function SlotPicker({
   venue,
-  today,
+  now,
   start,
 }: {
   venue: VenuePage;
-  today: string;
+  now: WallTime;
   start: PickerStart;
 }) {
+  const today = now.date;
   const courts = useMemo(() => venue.courts.filter((c) => c.durations.length > 0), [venue.courts]);
   const [courtId, setCourtId] = useState(start.courtId);
   const [date, setDate] = useState(start.date);
@@ -79,9 +80,10 @@ export function SlotPicker({
 
   const court = courts.find((c) => c.id === courtId) ?? courts[0]!;
   const { minutes, sport } = durationQuery(court, durationIndex);
+  const firstDate = operatingDate(court, now);
   const dates = useMemo(
-    () => Array.from({ length: DAYS_SHOWN }, (_, i) => addDays(today, i)),
-    [today],
+    () => Array.from({ length: DAYS_SHOWN }, (_, i) => addDays(firstDate, i)),
+    [firstDate],
   );
 
   const current = useRef({ courtId, date, minutes, sport, data, selected });
@@ -176,7 +178,7 @@ export function SlotPicker({
   };
 
   const chosen = data?.slots.find((s) => s.startsAt === selected && s.status === "FREE") ?? null;
-  const groups = data ? groupSlots(data.slots) : [];
+  const groups = useMemo(() => (data ? groupSlots(data) : []), [data]);
 
   return (
     <section className="card book" aria-labelledby="book-title">
@@ -206,6 +208,8 @@ export function SlotPicker({
                   aria-pressed={c.id === court.id}
                   onClick={() =>
                     pick(() => {
+                      const next = operatingDate(c, now);
+                      if (date === firstDate || date < next) setDate(next);
                       setCourtId(c.id);
                       setDurationIndex(0);
                     })
@@ -288,9 +292,11 @@ export function SlotPicker({
           <div className="note">
             <Icon name="info" />
             <span>
-              {date === today
-                ? "No more slots today. Pick another date."
-                : "This court is closed on this day."}
+              {date < today
+                ? "No more slots tonight. Pick another date."
+                : date === today
+                  ? "No more slots today. Pick another date."
+                  : "This court is closed on this day."}
             </span>
           </div>
         )}

@@ -7,7 +7,6 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import {
-  BOOKING_WINDOW_DAYS,
   CHECK_IN_EARLY_MINUTES,
   type Arrivals,
   type BookingCalendar,
@@ -32,7 +31,7 @@ import { DB } from "../database/database.module";
 import { addDays, quote } from "../pricing/pricing";
 import { packagePriceFor } from "../pricing/pricing.service";
 import { localToUtc, utcToLocal } from "../schedule/local-time";
-import { parseClock, startsForDay } from "../schedule/schedule-rules";
+import { startsForDay } from "../schedule/schedule-rules";
 import { slotsForDay } from "../slots/slot-grid";
 import { SlotsService } from "../slots/slots.service";
 import { courtNow } from "./live-board";
@@ -175,7 +174,7 @@ export class DeskService {
     const access = await this.access(actor, venueId);
     const court = await this.deskCourt(venueId, query.courtId);
     const now = this.clock.now();
-    this.requireDate(query.date, access.timezone, now);
+    this.slots.requireDate(query.date, access.timezone, now);
     await this.slots.requireBookingLength(court.id, query.minutes, query.sport);
     const calendar = await this.slots.calendar(
       court.id,
@@ -221,7 +220,7 @@ export class DeskService {
     if (!court.sports.includes(sport)) {
       throw new BadRequestException(`This court doesn't offer ${sport}`);
     }
-    this.requireDate(input.date, access.timezone, now);
+    this.slots.requireDate(input.date, access.timezone, now);
     await this.slots.requireBookingLength(court.id, input.minutes, sport);
 
     const calendar = await this.slots.calendar(
@@ -231,17 +230,18 @@ export class DeskService {
       input.date,
       now,
     );
-    const startMinute = parseClock(input.start);
     const slot = startsForDay(calendar, input.date, input.minutes).find(
-      (s) => s.startMinute === startMinute,
+      (s) => s.startsAt.getTime() === Date.parse(input.startsAt),
     );
     if (!slot) throw new BadRequestException("That isn't a start time of this court");
     if (slot.endsAt.getTime() <= now.getTime()) {
       throw new BadRequestException("That time is already over");
     }
+    const atTheGate =
+      input.source === "WALK_IN" && input.paid && slot.startsAt.getTime() <= now.getTime();
     const price = quote(calendar.book, {
       date: input.date,
-      startMinute,
+      startMinute: slot.startMinute,
       minutes: input.minutes,
       packagePricePaise: await packagePriceFor(this.db, court.id, input.minutes, sport),
     });
@@ -280,6 +280,7 @@ export class DeskService {
               price.ruleName ?? (price.parts.length === 1 ? price.parts[0]!.ruleName : null),
             idempotency_key: input.idempotencyKey,
             created_by: actor.userId,
+            ...(atTheGate ? { checked_in_at: now, checked_in_by: actor.userId } : {}),
           })
           .returning("id")
           .executeTakeFirstOrThrow();
@@ -725,15 +726,6 @@ export class DeskService {
       .executeTakeFirst();
     if (!court) throw new NotFoundException("Court not found");
     return court;
-  }
-
-  private requireDate(date: string, timezone: string, now: Date) {
-    const today = utcToLocal(now, timezone).slice(0, 10);
-    if (date < today || date > addDays(today, BOOKING_WINDOW_DAYS)) {
-      throw new BadRequestException(
-        `Pick a date from today up to ${BOOKING_WINDOW_DAYS} days ahead`,
-      );
-    }
   }
 
   private byKey(actor: Actor, venueId: string, key: string, now: Date) {

@@ -1,3 +1,5 @@
+import { addDays } from "./period";
+
 export type Role = "OWNER" | "MANAGER" | "STAFF";
 export type Sport = "FOOTBALL" | "CRICKET" | "BADMINTON" | "PICKLEBALL" | "TENNIS" | "BASKETBALL";
 export type Surface =
@@ -267,7 +269,7 @@ export interface CustomerLookup {
 export interface NewDeskBooking {
   courtId: string;
   date: string;
-  start: string;
+  startsAt: string;
   minutes: number;
   sport?: Sport;
   source: "WALK_IN" | "PHONE";
@@ -364,6 +366,43 @@ export function todayAt(timeZone = "Asia/Kolkata", offsetDays = 0): string {
     month: "2-digit",
     day: "2-digit",
   }).format(now);
+}
+
+export interface WallTime {
+  date: string;
+  minute: number;
+}
+
+export function wallTimeAt(timeZone: string, at: number = Date.now()): WallTime {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(at);
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value;
+  return {
+    date: `${get("year")}-${get("month")}-${get("day")}`,
+    minute: Number(get("hour")) * 60 + Number(get("minute")),
+  };
+}
+
+export const clockMinute = (time: string) =>
+  Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+/** A window past midnight belongs to the day it opened: at 00:30, 18:00–02:00 is last night. */
+export function operatingDate(days: CourtSchedule["days"], at: WallTime): string {
+  const yesterday = addDays(at.date, -1);
+  const weekday = new Date(`${yesterday}T12:00:00Z`).getUTCDay() || 7;
+  const lateNight = days
+    .find((d) => d.weekday === weekday)
+    ?.windows.some(
+      (w) => clockMinute(w.closes) <= clockMinute(w.opens) && at.minute < clockMinute(w.closes),
+    );
+  return lateNight ? yesterday : at.date;
 }
 
 export function dayLabel(date: string): string {

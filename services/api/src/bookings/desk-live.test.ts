@@ -7,7 +7,7 @@ import {
   type LiveBoard,
 } from "@yoorker/contracts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createTestApp, type TestApp } from "../testing/test-app";
+import { createTestApp, istAt, type TestApp } from "../testing/test-app";
 
 let t: TestApp;
 let owner: { userId: string; cookie: string };
@@ -38,7 +38,7 @@ const walkIn = async (court: string, start: string, body: Record<string, unknown
     .send({
       courtId: court,
       date: MONDAY,
-      start,
+      startsAt: istAt(MONDAY, start),
       minutes: 60,
       playerName: "Rohan Mehta",
       playerPhone: "98111 00042",
@@ -182,7 +182,12 @@ describe("live board (TURF-609)", () => {
       .http()
       .post(`/courts/${courts.turf2}/bookings`)
       .set("Cookie", player.cookie)
-      .send({ date: MONDAY, start: "19:00", minutes: 60, idempotencyKey: "live-hold-1" })
+      .send({
+        date: MONDAY,
+        startsAt: istAt(MONDAY, "19:00"),
+        minutes: 60,
+        idempotencyKey: "live-hold-1",
+      })
       .expect(201);
 
     const before = await board();

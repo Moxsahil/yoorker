@@ -40,7 +40,7 @@ export function gateState(b: DeskBooking, now: number): GateState {
   if (b.checkedInAt) return "in";
   const start = Date.parse(b.startsAt);
   if (now >= Date.parse(b.endsAt)) return "ended";
-  if (now >= start) return "late";
+  if (now >= start) return Date.parse(b.createdAt) >= start ? "arriving" : "late";
   return now >= start - CHECK_IN_EARLY_MINUTES * 60_000 ? "arriving" : "early";
 }
 

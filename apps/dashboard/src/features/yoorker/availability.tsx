@@ -13,15 +13,18 @@ import { Widget, WidgetHeader } from "@/kit/widgets/widget";
 import { useAccess } from "@/lib/access";
 import { api, ApiError } from "@/lib/api";
 import { useBookingCalendar } from "@/lib/bookings";
+import { addDays } from "@/lib/period";
 import { useCurrentVenue } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import {
   dayLabel,
   inr,
   lengthLabel,
+  operatingDate,
   REASON_LABEL,
   SPORT_LABEL,
   todayAt,
+  wallTimeAt,
   type BlockReason,
   type CourtGrid,
   type CourtPrices,
@@ -224,12 +227,13 @@ function WeekGrid({
                       Date.parse(booking.startsAt) >= Date.parse(cell.startsAt) &&
                       Date.parse(booking.startsAt) < Date.parse(cell.endsAt);
                     const taken = Boolean(booking) || status === "BOOKED" || status === "HELD";
+                    const over = Date.parse(cell.endsAt) <= Date.now();
                     return (
                       <td key={day.date} className="p-0">
                         <button
                           type="button"
-                          onClick={() => !taken && click(cell)}
-                          disabled={cell.status === "PAST" || taken}
+                          onClick={() => !taken && !over && click(cell)}
+                          disabled={cell.status === "PAST" || taken || over}
                           title={
                             booking
                               ? booking.status === "HELD"
@@ -240,7 +244,9 @@ function WeekGrid({
                                 : status === "HELD"
                                   ? "Being booked: a player is paying"
                                   : cell.status === "BLOCKED"
-                                    ? `${REASON_LABEL[cell.blockReason!]}: tap to unblock`
+                                    ? over
+                                      ? REASON_LABEL[cell.blockReason!]
+                                      : `${REASON_LABEL[cell.blockReason!]}: tap to unblock`
                                     : cell.status === "FREE"
                                       ? `Free ${cell.start}–${end} · tap to block`
                                       : "Past"
@@ -249,7 +255,7 @@ function WeekGrid({
                             "h-8 w-full truncate rounded-md px-1.5 font-mono text-[11px] tabular-nums transition-colors disabled:cursor-default",
                             CELL[status],
                             booking && !first && "text-transparent",
-                            booking && Date.parse(cell.endsAt) <= Date.now() && "opacity-60",
+                            (booking || cell.status === "BLOCKED") && over && "opacity-60",
                           )}
                         >
                           {booking ? (
@@ -297,7 +303,9 @@ function PlayerSlots({
   schedule: CourtSchedule;
   timezone: string;
 }) {
-  const dates = Array.from({ length: 7 }, (_, i) => todayAt(timezone, i));
+  const now = wallTimeAt(timezone);
+  const first = operatingDate(schedule.days, now);
+  const dates = Array.from({ length: 7 }, (_, i) => addDays(first, i));
   const [date, setDate] = useState(dates[0]!);
   const lengths = schedule.durations;
   const [minutes, setMinutes] = useState(lengths[0]?.minutes ?? 60);
@@ -323,7 +331,7 @@ function PlayerSlots({
           <NativeSelect size="sm" value={date} onChange={(e) => setDate(e.target.value)}>
             {dates.map((d, i) => (
               <NativeSelectOption key={d} value={d}>
-                {i === 0 ? "Today" : dayLabel(d)}
+                {d === now.date ? "Today" : i === 0 ? "Tonight" : dayLabel(d)}
               </NativeSelectOption>
             ))}
           </NativeSelect>

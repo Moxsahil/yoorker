@@ -9,7 +9,7 @@ import {
 } from "@yoorker/contracts";
 import { sql } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createTestApp, type TestApp } from "../testing/test-app";
+import { createTestApp, istAt, type TestApp } from "../testing/test-app";
 import { OutboxRelay } from "./outbox-relay";
 
 let t: TestApp;
@@ -127,7 +127,12 @@ const hold = (start: string, key: string) =>
     .http()
     .post(`/courts/${courtId}/bookings`)
     .set("Cookie", player.cookie)
-    .send({ date: "2026-12-15", start, minutes: 60, idempotencyKey: key });
+    .send({
+      date: "2026-12-15",
+      startsAt: istAt("2026-12-15", start),
+      minutes: 60,
+      idempotencyKey: key,
+    });
 
 describe("live slot updates (TURF-307)", () => {
   it("tells an open venue page within moments when a slot is held", async () => {

@@ -5,22 +5,17 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import {
-  BOOKING_WINDOW_DAYS,
-  HOLD_MINUTES,
-  type Booking,
-  type CreateBooking,
-} from "@yoorker/contracts";
+import { HOLD_MINUTES, type Booking, type CreateBooking } from "@yoorker/contracts";
 import type { Database, Db } from "@yoorker/db";
 import { sql, type Kysely } from "kysely";
 import { canSeeVenue, MembershipService } from "../auth/membership.service";
 import type { Actor } from "../common/actor";
 import { CLOCK, type Clock } from "../common/clock";
 import { DB } from "../database/database.module";
-import { addDays, quote } from "../pricing/pricing";
+import { quote } from "../pricing/pricing";
 import { packagePriceFor } from "../pricing/pricing.service";
 import { utcToLocal } from "../schedule/local-time";
-import { parseClock, startsForDay } from "../schedule/schedule-rules";
+import { startsForDay } from "../schedule/schedule-rules";
 import { SlotsService } from "../slots/slots.service";
 
 const JUST_TAKEN = "Just taken. Pick another time.";
@@ -115,12 +110,7 @@ export class BookingsService {
     }
 
     const now = this.clock.now();
-    const today = utcToLocal(now, court.timezone).slice(0, 10);
-    if (input.date < today || input.date > addDays(today, BOOKING_WINDOW_DAYS)) {
-      throw new BadRequestException(
-        `Pick a date from today up to ${BOOKING_WINDOW_DAYS} days ahead`,
-      );
-    }
+    this.slots.requireDate(input.date, court.timezone, now);
     await this.slots.requireBookingLength(court.id, input.minutes, sport);
 
     const calendar = await this.slots.calendar(
@@ -130,9 +120,8 @@ export class BookingsService {
       input.date,
       now,
     );
-    const startMinute = parseClock(input.start);
     const slot = startsForDay(calendar, input.date, input.minutes).find(
-      (s) => s.startMinute === startMinute,
+      (s) => s.startsAt.getTime() === Date.parse(input.startsAt),
     );
     if (!slot) throw new BadRequestException("That isn't a start time of this court");
     if (slot.startsAt.getTime() <= now.getTime()) {
@@ -141,7 +130,7 @@ export class BookingsService {
 
     const price = quote(calendar.book, {
       date: input.date,
-      startMinute,
+      startMinute: slot.startMinute,
       minutes: input.minutes,
       packagePricePaise: await packagePriceFor(this.db, court.id, input.minutes, sport),
     });
@@ -238,8 +227,7 @@ export class BookingsService {
     const booking = toBooking(row);
     const same =
       booking.courtId === courtId &&
-      booking.date === input.date &&
-      booking.start === input.start &&
+      Date.parse(booking.startsAt) === Date.parse(input.startsAt) &&
       booking.minutes === input.minutes &&
       (input.sport === undefined || booking.sport === input.sport);
     if (!same)

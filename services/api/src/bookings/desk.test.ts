@@ -8,7 +8,7 @@ import {
 } from "@yoorker/contracts";
 import { sql } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createTestApp, type TestApp } from "../testing/test-app";
+import { createTestApp, istAt, type TestApp } from "../testing/test-app";
 import { maskPhone } from "./desk.service";
 
 let t: TestApp;
@@ -221,7 +221,12 @@ beforeAll(async () => {
     .http()
     .post(`/courts/${turf1}/bookings`)
     .set("Cookie", player.cookie)
-    .send({ date: MONDAY, start: "20:00", minutes: 60, idempotencyKey: "desk-hold-0001" })
+    .send({
+      date: MONDAY,
+      startsAt: istAt(MONDAY, "20:00"),
+      minutes: 60,
+      idempotencyKey: "desk-hold-0001",
+    })
     .expect(201);
   refs.held = held.body.reference;
 

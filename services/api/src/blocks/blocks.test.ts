@@ -255,4 +255,20 @@ describe("blocks (TURF-203)", () => {
       .map((e) => e.action);
     expect(actions).toEqual(["block.delete", "block.create"]);
   });
+
+  it("keeps a block that is already over on the record", async () => {
+    const res = await create({
+      from: "2026-12-15T06:00",
+      to: "2026-12-15T07:00",
+      reason: "MAINTENANCE",
+      courtIds: [turf2],
+    }).expect(201);
+    const block = blockSchema.array().parse(res.body)[0]!;
+    t.clock.set("2026-12-15T01:30:00Z"); // Tuesday 07:00 IST, when the block ends
+    const over = await remove(block.id).expect(409);
+    expect(over.body.message).toBe("This block is already over, so it stays on the record");
+    t.clock.set("2026-12-15T01:00:00Z"); // 06:30 IST, still under way
+    await remove(block.id).expect(204);
+    t.clock.set("2026-12-14T00:30:00Z");
+  });
 });

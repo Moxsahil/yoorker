@@ -208,7 +208,7 @@ export function BookingsPage() {
           onMode={(next: CalendarMode) => void setMode(next === "day" ? null : next)}
           onAnchor={(next) => void setDate(next === today ? null : new Date(`${next}T00:00:00Z`))}
           onOpen={setOpen}
-          onCreate={setCreating}
+          onCreate={({ courtId, date, start }) => setCreating({ courtId, at: { date, start } })}
         />
       ) : (
         <Widget>
@@ -433,7 +433,7 @@ export function BookingsPage() {
       )}
 
       <NewBookingDialog
-        key={creating ? `${creating.courtId}|${creating.date}|${creating.start}` : "new"}
+        key={creating ? `${creating.courtId}|${creating.at?.date}|${creating.at?.start}` : "new"}
         open={creating !== false}
         onOpenChange={(next) => !next && setCreating(false)}
         venueId={venue?.id}

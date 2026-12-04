@@ -1,7 +1,8 @@
 import type { VenuePage } from "@yoorker/contracts";
 
-type Sport = VenuePage["courts"][number]["sports"][number];
-type Surface = VenuePage["courts"][number]["surface"];
+type Court = VenuePage["courts"][number];
+type Sport = Court["sports"][number];
+type Surface = Court["surface"];
 
 export const SPORT_NAMES: Record<Sport, string> = {
   FOOTBALL: "Football",
@@ -51,6 +52,42 @@ export function todayIn(timezone: string, now = new Date()): string {
   }).format(now);
 }
 
+export interface WallTime {
+  date: string;
+  minute: number;
+}
+
+export function wallTime(timezone: string, now = new Date()): WallTime {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)!.value;
+  return {
+    date: `${get("year")}-${get("month")}-${get("day")}`,
+    minute: Number(get("hour")) * 60 + Number(get("minute")),
+  };
+}
+
+const minuteOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+/** A window past midnight belongs to the day it opened: at 00:30, 18:00–02:00 is last night. */
+export function operatingDate(court: Pick<Court, "days">, now: WallTime): string {
+  const yesterday = addDays(now.date, -1);
+  const weekday = new Date(`${yesterday}T00:00:00Z`).getUTCDay() || 7;
+  const lateNight = court.days
+    .find((d) => d.weekday === weekday)
+    ?.windows.some(
+      (w) => minuteOf(w.closes) <= minuteOf(w.opens) && now.minute < minuteOf(w.closes),
+    );
+  return lateNight ? yesterday : now.date;
+}
+
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -61,7 +98,14 @@ export function dayLabels(date: string, today: string) {
   const d = new Date(`${date}T00:00:00Z`);
   const weekday = WEEKDAYS[d.getUTCDay()]!;
   const short = `${weekday}, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
-  const top = date === today ? "Today" : date === addDays(today, 1) ? "Tmrw" : weekday;
+  const top =
+    date === today
+      ? "Today"
+      : date === addDays(today, -1)
+        ? "Tonight"
+        : date === addDays(today, 1)
+          ? "Tmrw"
+          : weekday;
   return { top, day: d.getUTCDate(), short };
 }
 

@@ -137,11 +137,20 @@ describe("player slots (TURF-204)", () => {
     expect(res.body.slots.at(-1)).toMatchObject({ start: "00:30", end: "02:00" });
   });
 
-  it("allows dates from today up to 30 days ahead only", async () => {
+  it("allows last night's date and dates up to 30 days ahead", async () => {
     await slots("date=2027-01-13&minutes=60").expect(200);
     const late = await slots("date=2027-01-14&minutes=60").expect(400);
     expect(late.body.message).toBe("Pick a date from today up to 30 days ahead");
-    await slots("date=2026-12-13&minutes=60").expect(400);
+    const lastNight = await slots("date=2026-12-13&minutes=60").expect(200);
+    expect(lastNight.body.slots).toEqual([]);
+    await slots("date=2026-12-12&minutes=60").expect(400);
+  });
+
+  it("offers the rest of a window that opened the evening before, after midnight", async () => {
+    t.clock.set("2026-12-19T19:15:00Z"); // Sunday 00:45 IST
+    const res = await slots("date=2026-12-19&minutes=60").expect(200);
+    expect(res.body.slots.map((s: { start: string }) => s.start)).toEqual(["01:00"]);
+    await slots("date=2026-12-18&minutes=60").expect(400);
   });
 
   it("only offers the court's booking lengths", async () => {

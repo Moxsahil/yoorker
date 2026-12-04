@@ -22,9 +22,12 @@ import { useCreateDeskBooking, useCustomerLookup, useDeskSlots } from "@/lib/boo
 import { addDays } from "@/lib/period";
 import { cn } from "@/lib/utils";
 import {
+  clockMinute,
   dayLabel,
   inr,
   lengthLabel,
+  operatingDate,
+  wallTimeAt,
   type Court,
   type CourtSchedule,
   type DeskSlot,
@@ -33,8 +36,7 @@ import {
 
 export interface BookingPrefill {
   courtId: string;
-  date: string;
-  start: string | null;
+  at: { date: string; start: string } | null;
 }
 
 const MODES: { value: PaymentMode; label: string }[] = [
@@ -100,16 +102,16 @@ export function NewBookingDialog({
   prefill: BookingPrefill | null;
 }) {
   const active = useMemo(() => courts.filter((c) => c.isActive), [courts]);
-  const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(today, i)), [today]);
 
   const [source, setSource] = useState<"WALK_IN" | "PHONE">("WALK_IN");
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
   const [courtId, setCourtId] = useState(prefill?.courtId ?? active[0]?.id ?? "");
-  const [date, setDate] = useState(prefill?.date ?? today);
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
   const [length, setLength] = useState<string | null>(null);
-  const [start, setStart] = useState<string | null>(prefill?.start ?? null);
+  const [start, setStart] = useState<string | null>(null);
+  const [wanted, setWanted] = useState(prefill?.at ?? null);
   const [paid, setPaid] = useState(true);
   const [mode, setMode] = useState<PaymentMode>("CASH");
   const [discount, setDiscount] = useState("");
@@ -123,7 +125,19 @@ export function NewBookingDialog({
     queryFn: () => api<CourtSchedule>(`/courts/${court!.id}/schedule`),
     enabled: open && Boolean(court),
   });
-  const durations = schedule.data?.durations ?? [];
+  const hours = schedule.data;
+  const first = hours ? operatingDate(hours.days, wallTimeAt(hours.timezone)) : today;
+  const dates = Array.from({ length: 7 }, (_, i) => addDays(first, i));
+  const date =
+    pickedDate && dates.includes(pickedDate)
+      ? pickedDate
+      : prefill?.at && hours
+        ? operatingDate(hours.days, {
+            date: prefill.at.date,
+            minute: clockMinute(prefill.at.start),
+          })
+        : first;
+  const durations = hours?.durations ?? [];
   const chosen =
     durations.find((d) => `${d.minutes}|${d.sport ?? ""}` === length) ?? durations[0] ?? null;
   const slots = useDeskSlots(
@@ -135,9 +149,16 @@ export function NewBookingDialog({
   const shown = slots.data?.slots ?? [];
   const bookable = (s: DeskSlot) => s.status === "FREE" && s.pricePaise !== null;
   const free = shown.filter(bookable);
-  const suggested = (free.filter((s) => s.started).at(-1) ?? free[0])?.start ?? null;
-  if (start === null && suggested !== null) setStart(suggested);
-  const current = shown.find((s) => s.start === start);
+  const suggested = (free.filter((s) => s.started).at(-1) ?? free[0])?.startsAt ?? null;
+  if (wanted && slots.data) {
+    const timezone = slots.data.timezone;
+    const target = `${wanted.date} ${wanted.start}`;
+    const wall = (s: DeskSlot) => `${wallTimeAt(timezone, Date.parse(s.startsAt)).date} ${s.start}`;
+    const match = shown.find((s) => wall(s) === target) ?? free.find((s) => wall(s) > target);
+    setWanted(null);
+    setStart(match?.startsAt ?? suggested);
+  } else if (start === null && suggested !== null) setStart(suggested);
+  const current = shown.find((s) => s.startsAt === start);
   const picked = current && bookable(current) ? current : null;
 
   const digits = phone.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
@@ -173,7 +194,9 @@ export function NewBookingDialog({
     setPhone("");
     setName("");
     setNameTouched(false);
+    setPickedDate(null);
     setStart(null);
+    setWanted(prefill?.at ?? null);
     setLength(null);
     setPaid(true);
     setMode("CASH");
@@ -196,7 +219,7 @@ export function NewBookingDialog({
       const booking = await create.mutateAsync({
         courtId: court.id,
         date,
-        start: picked.start,
+        startsAt: picked.startsAt,
         minutes: chosen.minutes,
         ...(chosen.sport ? { sport: chosen.sport } : {}),
         source,
@@ -210,7 +233,7 @@ export function NewBookingDialog({
       toast.add({
         type: "success",
         title: `Booked ${booking.courtName} for ${booking.player.name}`,
-        description: `${booking.date === today ? "Today" : dayLabel(booking.date)}, ${clock12(booking.start)}–${clock12(booking.end)} · ${inr(booking.pricePaise)} ${booking.paymentStatus === "PAID" ? "paid" : "to collect"}`,
+        description: `${booking.date === today ? "Today" : dayLabel(booking.date)}, ${clock12(booking.start)}–${clock12(booking.end)} · ${inr(booking.pricePaise)} ${booking.paymentStatus === "PAID" ? "paid" : "to collect"}${booking.checkedInAt ? " · checked in" : ""}`,
       });
       close();
     } catch (error) {
@@ -318,18 +341,25 @@ export function NewBookingDialog({
           <div className="flex flex-col gap-2">
             <Label>Date</Label>
             <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7">
-              {dates.map((d, i) => (
+              {dates.map((d) => (
                 <Chip
                   key={d}
                   selected={d === date}
                   onClick={() => {
-                    setDate(d);
+                    setPickedDate(d);
                     setStart(null);
+                    setWanted(null);
                   }}
                   className="flex-col gap-0 px-1 leading-tight"
                 >
                   <span className="text-[11px] opacity-80">
-                    {i === 0 ? "Today" : i === 1 ? "Tmrw" : dayLabel(d).split(",")[0]}
+                    {d === today
+                      ? "Today"
+                      : d < today
+                        ? "Tonight"
+                        : d === addDays(today, 1)
+                          ? "Tmrw"
+                          : dayLabel(d).split(",")[0]}
                   </span>
                   <span className="font-mono font-semibold tabular-nums">{Number(d.slice(8))}</span>
                 </Chip>
@@ -386,11 +416,11 @@ export function NewBookingDialog({
               <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
                 {shown.map((slot) => (
                   <Chip
-                    key={slot.start}
-                    selected={picked?.start === slot.start}
+                    key={slot.startsAt}
+                    selected={picked?.startsAt === slot.startsAt}
                     disabled={!bookable(slot)}
                     onClick={() => {
-                      setStart(slot.start);
+                      setStart(slot.startsAt);
                       setServerError(null);
                     }}
                     className="flex-col gap-0 px-1 leading-tight"
