@@ -40,16 +40,17 @@ const ANY_MEMBER: readonly MemberRole[] = ["OWNER", "MANAGER", "STAFF"];
 
 const JUST_TAKEN = "Just taken. Pick another time.";
 
-interface DeskAccess {
+export interface DeskAccess {
   organisationId: string;
   timezone: string;
   /** Owners and managers see players' full phone numbers; staff see them masked. */
   fullPhones: boolean;
+  money: boolean;
 }
 
-type DeskRow = Awaited<ReturnType<ReturnType<typeof selectDesk>["executeTakeFirstOrThrow"]>>;
+export type DeskRow = Awaited<ReturnType<ReturnType<typeof selectDesk>["executeTakeFirstOrThrow"]>>;
 
-function selectDesk(db: Kysely<Database>, venueId: string, now: Date) {
+export function selectDesk(db: Kysely<Database>, venueId: string, now: Date) {
   return db
     .selectFrom("booking")
     .innerJoin("court", "court.id", "booking.court_id")
@@ -94,7 +95,7 @@ export function maskPhone(phone: string): string {
   return `${phone.slice(0, 3)}•••${phone.slice(-3)}`;
 }
 
-function toDesk(row: DeskRow, access: DeskAccess): DeskBooking {
+export function toDesk(row: DeskRow, access: DeskAccess): DeskBooking {
   const start = utcToLocal(row.startsAt, access.timezone);
   const phone = row.playerPhone;
   return {
@@ -138,7 +139,7 @@ const ENDED: Partial<Record<BookingStatus, string>> = {
   EXPIRED: "This booking was never paid for",
 };
 
-const GATE: readonly StaffAccess[] = ["bookings", "checkin"];
+export const GATE: readonly StaffAccess[] = ["bookings", "checkin"];
 
 const clock12 = (iso: Date, timezone: string) => {
   const time = utcToLocal(iso, timezone).slice(11);
@@ -683,7 +684,7 @@ export class DeskService {
     };
   }
 
-  private async access(
+  async access(
     actor: Actor,
     venueId: string,
     areas: readonly StaffAccess[] = ["bookings"],
@@ -713,6 +714,7 @@ export class DeskService {
       organisationId: venue.organisationId,
       timezone: venue.timezone,
       fullPhones: membership.role !== "STAFF",
+      money: membership.role === "OWNER" || membership.access.includes("earnings"),
     };
   }
 

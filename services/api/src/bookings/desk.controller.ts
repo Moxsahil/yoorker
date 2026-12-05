@@ -17,6 +17,7 @@ import {
   createDeskBookingSchema,
   customerLookupQuerySchema,
   deskSlotsQuerySchema,
+  overviewQuerySchema,
   type Arrivals,
   type BookingCalendar,
   type BookingCalendarQuery,
@@ -29,17 +30,32 @@ import {
   type DeskSlots,
   type DeskSlotsQuery,
   type LiveBoard,
+  type OverviewQuery,
+  type VenueOverview,
 } from "@yoorker/contracts";
 import type { Response } from "express";
 import { CurrentActor, type Actor } from "../common/actor";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { DeskService } from "./desk.service";
+import { OverviewService } from "./overview.service";
 
 const id = new ParseUUIDPipe();
 
 @Controller("venues/:venueId")
 export class DeskController {
-  constructor(private readonly desk: DeskService) {}
+  constructor(
+    private readonly desk: DeskService,
+    private readonly overviews: OverviewService,
+  ) {}
+
+  @Get("overview")
+  overview(
+    @CurrentActor() actor: Actor,
+    @Param("venueId", id) venueId: string,
+    @Query(new ZodValidationPipe(overviewQuerySchema)) query: OverviewQuery,
+  ): Promise<VenueOverview> {
+    return this.overviews.overview(actor, venueId, query);
+  }
 
   @Get("bookings/calendar")
   calendar(

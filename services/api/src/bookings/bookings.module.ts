@@ -8,6 +8,7 @@ import { BookingsService } from "./bookings.service";
 import { DeskController } from "./desk.controller";
 import { DeskService } from "./desk.service";
 import { HoldExpiry } from "./hold-expiry";
+import { OverviewService } from "./overview.service";
 
 @Module({
   imports: [AuthModule, SlotsModule],
@@ -17,6 +18,7 @@ import { HoldExpiry } from "./hold-expiry";
     BookingsService,
     DeskService,
     HoldExpiry,
+    OverviewService,
     { provide: CLOCK, useValue: systemClock },
   ],
 })

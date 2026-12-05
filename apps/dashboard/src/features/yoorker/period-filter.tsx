@@ -119,9 +119,11 @@ function CustomRange({
 export function PeriodFilter({
   today,
   state,
+  children,
 }: {
   today: string;
   state: ReturnType<typeof usePeriod>;
+  children?: React.ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -131,11 +133,14 @@ export function PeriodFilter({
           {" "}
           · compared with{" "}
           <span className="text-foreground">
-            {state.range.days === 1 ? "yesterday" : rangeLabel(state.previous)}
+            {state.range.days === 1 && state.range.to === today
+              ? "yesterday"
+              : rangeLabel(state.previous)}
           </span>
         </span>
       </p>
       <div className="flex flex-wrap items-center gap-2">
+        {children}
         <Segmented<Period>
           aria-label="Period"
           className="w-auto shrink-0"
