@@ -180,7 +180,7 @@ export function OverviewSkeleton() {
     <Page>
       <Header actions={2} />
       <Filter />
-      <Stats count={5} />
+      <Stats count={6} className="xl:grid-cols-3 2xl:grid-cols-6" />
       <div className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <Chart />

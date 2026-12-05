@@ -22,6 +22,7 @@ import type {
   PaymentMode,
   PaymentStatus,
   Sport,
+  VenueOverview,
 } from "./yoorker";
 
 const retryServerErrors = (failures: number, error: Error) =>
@@ -64,6 +65,18 @@ export function useBookingList(venueId: string | undefined, filters: BookingFilt
     enabled: Boolean(venueId),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
+    retry: retryServerErrors,
+  });
+}
+
+export function useOverview(venueId: string | undefined, from: string, to: string) {
+  return useQuery({
+    queryKey: ["desk", venueId, "overview", from, to],
+    queryFn: () => api<VenueOverview>(`/venues/${venueId}/overview?from=${from}&to=${to}`),
+    enabled: Boolean(venueId),
+    placeholderData: (previous, last) => (last?.queryKey[1] === venueId ? previous : undefined),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
     retry: retryServerErrors,
   });
 }
