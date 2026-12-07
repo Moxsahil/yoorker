@@ -26,7 +26,7 @@ import { ShortcutsProvider, useShortcutsHelp } from "@/kit/shortcuts/shortcuts";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { BootSplash } from "@/components/yoorker/boot-splash";
 import { sectionFor, useAccess } from "@/lib/access";
-import { api } from "@/lib/api";
+import { api, unreachableHint } from "@/lib/api";
 import { useBookingCalendar } from "@/lib/bookings";
 import { useCurrentVenue, useMe, useVenueChoice } from "@/lib/session";
 import { todayAt } from "@/lib/yoorker";
@@ -271,11 +271,8 @@ export function YoorkerShell({ children }: { children: React.ReactNode }) {
   if (me.isError && !me.data) {
     return (
       <div className="flex min-h-svh flex-col items-center justify-center gap-3 p-8 text-center">
-        <p className="font-medium">Can&apos;t reach the Yoorker API</p>
-        <p className="max-w-sm text-sm text-muted-foreground">
-          {me.error instanceof Error ? me.error.message : String(me.error)}. Check that the API on
-          port 4000 and its database are running.
-        </p>
+        <p className="font-medium">Can&apos;t reach Yoorker</p>
+        <p className="max-w-sm text-sm text-muted-foreground">{unreachableHint(me.error)}</p>
         <Button variant="outline" onClick={() => me.refetch()} disabled={me.isFetching}>
           {me.isFetching ? "Trying…" : "Try again"}
         </Button>
