@@ -1,32 +1,42 @@
 import { useQueries } from "@tanstack/react-query";
 import {
-  PlusIcon,
   ArrowRightIcon,
   BanIcon,
+  Building2Icon,
   CalendarCheckIcon,
   CalendarClockIcon,
+  CalendarDaysIcon,
   CheckCircle2Icon,
   Clock3Icon,
   IndianRupeeIcon,
   LandPlotIcon,
+  PlusIcon,
   TriangleAlertIcon,
   UsersIcon,
   WalletIcon,
 } from "lucide-react";
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { Link } from "@/kit/framework";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/kit/ui-patterns/page-header";
 import { StatusBadge } from "@/kit/ui-patterns/status-badge";
 import { Widget, WidgetHeader, WidgetValue } from "@/kit/widgets/widget";
-import { api } from "@/lib/api";
-import { demoBookings } from "@/lib/demo-data";
-import { delta, periodMetrics } from "@/lib/metrics";
-import { addDays, datesIn } from "@/lib/period";
+import { api, ApiError } from "@/lib/api";
+import { useLiveBookings, useOverview } from "@/lib/bookings";
+import { delta } from "@/lib/metrics";
+import { datesIn } from "@/lib/period";
 import { useAccess } from "@/lib/access";
-import { useCurrentVenue, useMe } from "@/lib/session";
+import { useCurrentVenue, useMe, useVenueChoice } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import {
   dayLabel,
@@ -37,12 +47,17 @@ import {
   type CourtGrid,
   type CourtPrices,
   type CourtSchedule,
+  type DeskBooking,
   type GridCell,
+  type Venue,
 } from "@/lib/yoorker";
-import { DEV_NOTES } from "@/lib/dev-notes";
 
-import { LiveBadge, NoVenue } from "./common";
+import { BookingDetails } from "./booking-details";
+import { SOURCE } from "./booking-labels";
+import { ConnectionBadge, LiveBadge, NoVenue } from "./common";
+import { NewBookingDialog } from "./new-booking";
 import {
+  clock12,
   RecentActivity,
   RevenueCard,
   StatCards,
@@ -102,15 +117,50 @@ export function TodayStrip({ cells }: { cells: GridCell[] }) {
   );
 }
 
+function VenuePicker({
+  venues,
+  value,
+  onChange,
+}: {
+  venues: Venue[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <Select
+      items={Object.fromEntries(venues.map((v) => [v.id, v.name]))}
+      value={value}
+      onValueChange={(id) => id && onChange(id)}
+    >
+      <SelectTrigger aria-label="Venue" className="max-w-60">
+        <Building2Icon className="text-muted-foreground" />
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent alignItemWithTrigger={false}>
+        {venues.map((v) => (
+          <SelectItem key={v.id} value={v.id}>
+            {v.name}
+            {v.locality && <span className="text-muted-foreground">· {v.locality}</span>}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 export function OverviewPage() {
   const greeting = useGreeting();
   const me = useMe();
-  const { venue, courts, role, loading } = useCurrentVenue();
+  const { venue, venues, courts, role, loading } = useCurrentVenue();
+  const choose = useVenueChoice((state) => state.choose);
   const today = todayAt(venue?.timezone);
   const period = usePeriod(today);
   const manager = role === "OWNER" || role === "MANAGER";
-  const { has, can } = useAccess();
-  const money = has("earnings");
+  const { can } = useAccess();
+  const overview = useOverview(venue?.id, period.range.from, period.range.to);
+  const connected = useLiveBookings(venue?.id);
+  const [creating, setCreating] = useState(false);
+  const [open, setOpen] = useState<DeskBooking | null>(null);
 
   const grids = useQueries({
     queries: courts.map((court) => ({
@@ -150,22 +200,11 @@ export function OverviewPage() {
     [schedules],
   );
   const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay() || 7;
-  const openMinutes = (date: string) =>
-    openByCourt.reduce((sum, minutes) => sum + (minutes[weekdayOf(date)] ?? 0), 0) ||
-    courts.length * 17 * 60;
   const datesSoFar = datesIn(period.range).filter((d) => d <= today);
   const courtOpenMinutes = (court: Court) => {
     const minutes = openByCourt[courts.indexOf(court)];
     return datesSoFar.reduce((sum, d) => sum + (minutes?.[weekdayOf(d)] ?? 17 * 60), 0);
   };
-
-  const all = demoBookings(
-    today,
-    courts.map((c) => c.name),
-  );
-  const now = periodMetrics(all, period.range, today, openMinutes);
-  const before = periodMetrics(all, period.previous, today, openMinutes);
-  const vs = period.range.days === 1 ? "yesterday" : `the ${period.range.days} days before`;
 
   if (loading) return <OverviewSkeleton />;
   if (!venue) {
@@ -179,14 +218,25 @@ export function OverviewPage() {
       </div>
     );
   }
+  if (overview.isPending) return <OverviewSkeleton />;
+
+  const o = overview.data;
+  const failure = overview.error;
+  const forbidden = failure instanceof ApiError && failure.status === 403;
+  const money = Boolean(o?.current.money);
+  const unpaidToday = o?.today.unpaid ?? [];
+  const shown = open
+    ? ([
+        ...(o?.upcoming.next ?? []),
+        ...unpaidToday,
+        ...(o?.activity.map((e) => e.booking) ?? []),
+      ].find((b) => b.id === open.id) ?? open)
+    : null;
 
   const liveCells = grids.flatMap((g) => g.data?.days[0]?.cells ?? []);
   const step = grids[0]?.data?.startStepMinutes ?? 30;
   const hoursOf = (cells: GridCell[], status: GridCell["status"]) =>
     Math.round((cells.filter((c) => c.status === status).length * step) / 60);
-  const unpaidToday = all.filter(
-    (b) => b.date === today && b.payment === "NOT_PAID" && b.booking !== "CANCELLED",
-  );
 
   const setup = courts.flatMap((court, i) => {
     const s = schedules[i]?.data;
@@ -219,70 +269,85 @@ export function OverviewPage() {
     return issues;
   });
 
-  const clock = new Intl.DateTimeFormat("en-GB", {
-    timeZone: venue.timezone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(new Date());
-  const upcoming = all
-    .filter(
-      (b) =>
-        b.booking === "CONFIRMED" && (b.date > today || (b.date === today && b.start >= clock)),
-    )
-    .sort((a, b) => `${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`));
-  const nextWeek = addDays(today, 7);
-  const upcomingWeek = upcoming.filter((b) => b.date <= nextWeek);
-  const upcomingUnpaid = upcomingWeek.filter((b) => b.payment === "NOT_PAID").length;
+  const vs =
+    period.range.days > 1
+      ? `the ${period.range.days} days before`
+      : period.range.to === today
+        ? "yesterday"
+        : "the day before";
+  const stats: Stat[] = o
+    ? [
+        {
+          label: "Total bookings",
+          value: String(o.current.bookings),
+          icon: CalendarCheckIcon,
+          delta: delta(o.current.bookings, o.previous.bookings),
+          caption: `vs ${o.previous.bookings} ${vs}`,
+        },
+        {
+          label: "Today",
+          value: String(o.today.bookings),
+          icon: CalendarDaysIcon,
+          delta: null,
+          caption: `${o.today.checkedIn} checked in · ${o.today.toCome} still to come`,
+        },
+        ...(o.current.money
+          ? [
+              {
+                label: "Revenue",
+                value: inrCompact(o.current.money.collectedPaise),
+                icon: IndianRupeeIcon,
+                delta: delta(o.current.money.collectedPaise, o.previous.money?.collectedPaise ?? 0),
+                caption: `${inr(o.current.money.toCollectPaise)} still to collect`,
+              },
+            ]
+          : []),
+        {
+          label: "Upcoming",
+          value: String(o.upcoming.nextSevenDays),
+          icon: CalendarClockIcon,
+          delta: null,
+          caption: `next 7 days · ${o.upcoming.notPaid} not paid yet`,
+        },
+        {
+          label: "Cancelled",
+          value: String(o.current.cancelled),
+          icon: BanIcon,
+          delta: delta(o.current.cancelled, o.previous.cancelled),
+          invert: true,
+          caption: `${o.current.noShows} ${o.current.noShows === 1 ? "no-show" : "no-shows"} · vs ${o.previous.cancelled} cancelled`,
+        },
+        {
+          label: "Customers",
+          value: String(o.current.customers),
+          icon: UsersIcon,
+          delta: delta(o.current.customers, o.previous.customers),
+          caption: `${o.current.newCustomers} new · first booking here`,
+        },
+      ]
+    : [];
 
-  const stats: Stat[] = [
-    {
-      label: "Total bookings",
-      value: String(now.bookings),
-      icon: CalendarCheckIcon,
-      delta: delta(now.bookings, before.bookings),
-      caption: `vs ${before.bookings} ${vs}`,
-    },
-    ...(money
-      ? [
-          {
-            label: "Revenue",
-            value: inrCompact(now.earningsPaise),
-            icon: IndianRupeeIcon,
-            delta: delta(now.earningsPaise, before.earningsPaise),
-            caption: `${inr(now.earningsPaise)} collected`,
-          },
-        ]
-      : []),
-    {
-      label: "Upcoming",
-      value: String(upcomingWeek.length),
-      icon: CalendarClockIcon,
-      delta: null,
-      caption: `next 7 days · ${upcomingUnpaid} not paid yet`,
-    },
-    {
-      label: "Cancelled",
-      value: String(now.cancelled),
-      icon: BanIcon,
-      delta: delta(now.cancelled, before.cancelled),
-      invert: true,
-      caption: `${now.noShows} no-shows · vs ${before.cancelled} cancelled`,
-    },
-    {
-      label: "Customers",
-      value: String(now.customers),
-      icon: UsersIcon,
-      delta: delta(now.customers, before.customers),
-      caption: `${now.newCustomers} new · first booking here`,
-    },
-  ];
+  const upcoming = o && (
+    <UpcomingBookings bookings={o.upcoming.next} today={today} onOpen={setOpen} />
+  );
+  const recent = o && (
+    <RecentActivity
+      organisationId={venue.organisationId}
+      venueId={venue.id}
+      manager={manager}
+      courts={courts}
+      activity={o.activity}
+      today={today}
+      onOpen={setOpen}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         className="sm:flex-col sm:items-start lg:flex-row lg:items-end"
         title={`${greeting}${me.data?.user.name ? `, ${me.data.user.name.split(" ")[0]}` : ""}`}
+        meta={o && <ConnectionBadge connected={connected} />}
         description={
           <>
             {dayLabel(today)} · {venue.name}, {venue.locality ? `${venue.locality}, ` : ""}
@@ -299,49 +364,71 @@ export function OverviewPage() {
               </Link>
             )}
             {can("bookings") && (
-              <Link href="/bookings?new=true" className={buttonVariants()}>
+              <Button onClick={() => setCreating(true)}>
                 <PlusIcon data-icon="inline-start" />
                 New booking
-              </Link>
+              </Button>
             )}
           </>
         }
       />
 
-      <PeriodFilter today={today} state={period} />
+      <PeriodFilter today={today} state={period}>
+        {venues.length > 1 && <VenuePicker venues={venues} value={venue.id} onChange={choose} />}
+      </PeriodFilter>
 
-      <StatCards stats={stats} />
-
-      <div className={cn("grid gap-4", money && "xl:grid-cols-3")}>
-        {money && (
-          <RevenueCard
-            now={now}
-            before={before}
-            vs={vs}
-            days={period.range.days}
-            chartKey={`${period.range.from}-${period.range.to}`}
-          />
-        )}
-        <UpcomingBookings bookings={upcoming.slice(0, 5)} today={today} />
-      </div>
-
-      <div className={cn("grid gap-4", money && "xl:grid-cols-3")}>
-        {money && (
-          <VenuePerformance
-            courts={courts}
-            now={now}
-            before={before}
-            openMinutes={courtOpenMinutes}
-          />
-        )}
-        <RecentActivity
-          organisationId={venue.organisationId}
-          manager={manager}
-          courts={courts}
-          bookings={upcoming}
-          today={today}
-        />
-      </div>
+      {!o ? (
+        <Widget>
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>
+                {forbidden ? "You don’t have access to bookings" : "Couldn’t load the overview"}
+              </EmptyTitle>
+              <EmptyDescription>
+                {forbidden
+                  ? "Ask the venue owner to turn on Bookings or Check-in for you in Staff."
+                  : failure?.message}
+              </EmptyDescription>
+            </EmptyHeader>
+            {!forbidden && (
+              <Button variant="outline" onClick={() => void overview.refetch()}>
+                Try again
+              </Button>
+            )}
+          </Empty>
+        </Widget>
+      ) : (
+        <>
+          <StatCards stats={stats} />
+          {money ? (
+            <>
+              <div className="grid gap-4 xl:grid-cols-3">
+                <RevenueCard
+                  current={o.current}
+                  previous={o.previous}
+                  range={period.range}
+                  vs={vs}
+                />
+                {upcoming}
+              </div>
+              <div className="grid gap-4 xl:grid-cols-3">
+                <VenuePerformance
+                  courts={courts}
+                  now={o.current}
+                  before={o.previous}
+                  openMinutes={courtOpenMinutes}
+                />
+                {recent}
+              </div>
+            </>
+          ) : (
+            <div className="grid gap-4 xl:grid-cols-2">
+              {upcoming}
+              {recent}
+            </div>
+          )}
+        </>
+      )}
 
       <div className="flex items-center gap-2 pt-2">
         <h2 className="text-base font-semibold">Right now</h2>
@@ -405,7 +492,7 @@ export function OverviewPage() {
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="size-2.5 rounded-sm bg-chart-2" />
-                Booked{DEV_NOTES && " (Sprint 3)"}
+                Booked
               </span>
             </div>
           </div>
@@ -457,31 +544,51 @@ export function OverviewPage() {
                     <WalletIcon className="size-4 text-muted-foreground" />
                   </span>
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="truncate text-sm font-medium">{b.customer}</span>
+                    <span className="truncate text-sm font-medium">
+                      {b.player.name ?? "Player"}
+                    </span>
                     <span className="truncate text-xs text-muted-foreground">
-                      Walk-in · {b.court}, {b.start} ·{" "}
+                      {SOURCE[b.source]} · {b.courtName}, {clock12(b.start)} ·{" "}
                       <span className="text-foreground">{inr(b.pricePaise)}</span> not paid
                     </span>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled
-                    title={DEV_NOTES ? "Cash collection arrives in Sprint 4" : "Coming soon"}
-                  >
-                    Collect
+                  <Button variant="outline" size="sm" onClick={() => setOpen(b)}>
+                    Open
                   </Button>
                 </li>
               ))}
+              {unpaidToday.length > 4 && (
+                <li className="py-3.5 last:pb-0">
+                  <Link
+                    href="/bookings?payment=NOT_PAID"
+                    className="text-sm font-medium text-primary hover:underline"
+                  >
+                    See {unpaidToday.length - 4} more not paid today
+                  </Link>
+                </li>
+              )}
             </ul>
-          )}
-          {DEV_NOTES && (
-            <p className="px-(--card-spacing) pt-3 text-xs text-muted-foreground">
-              Setup items are live from the API; unpaid walk-ins are sample data.
-            </p>
           )}
         </Widget>
       </div>
+
+      <NewBookingDialog
+        key={venue.id}
+        open={creating}
+        onOpenChange={setCreating}
+        venueId={venue.id}
+        courts={courts}
+        today={today}
+        prefill={null}
+      />
+      <BookingDetails
+        booking={shown}
+        venueId={venue.id}
+        timezone={venue.timezone}
+        today={today}
+        onClose={() => setOpen(null)}
+        onChanged={setOpen}
+      />
     </div>
   );
 }

@@ -309,6 +309,67 @@ export interface BookingList {
   nextCursor: string | null;
 }
 
+export interface OverviewMoney {
+  collectedPaise: number;
+  toCollectPaise: number;
+  refundedPaise: number;
+}
+
+export interface OverviewCourt {
+  courtId: string;
+  bookings: number;
+  bookedMinutes: number;
+  collectedPaise: number | null;
+}
+
+export interface OverviewPeriod {
+  from: string;
+  to: string;
+  days: number;
+  bookings: number;
+  cancelled: number;
+  noShows: number;
+  atDesk: number;
+  bookedMinutes: number;
+  customers: number;
+  newCustomers: number;
+  money: OverviewMoney | null;
+  courts: OverviewCourt[];
+}
+
+export interface OverviewPoint {
+  bookings: number;
+  collectedPaise: number | null;
+}
+
+export type ActivityKind = "BOOKED" | "CHECKED_IN" | "NO_SHOW" | "CANCELLED";
+
+export interface OverviewActivity {
+  kind: ActivityKind;
+  at: string;
+  booking: DeskBooking;
+}
+
+export interface VenueOverview {
+  venueId: string;
+  timezone: string;
+  now: string;
+  current: OverviewPeriod & {
+    byDay: (OverviewPoint & { date: string })[];
+    byHour: (OverviewPoint & { hour: number })[];
+  };
+  previous: OverviewPeriod;
+  today: {
+    date: string;
+    bookings: number;
+    checkedIn: number;
+    toCome: number;
+    unpaid: DeskBooking[];
+  };
+  upcoming: { nextSevenDays: number; notPaid: number; next: DeskBooking[] };
+  activity: OverviewActivity[];
+}
+
 export const SPORT_LABEL: Record<Sport, string> = {
   FOOTBALL: "Football",
   CRICKET: "Cricket",

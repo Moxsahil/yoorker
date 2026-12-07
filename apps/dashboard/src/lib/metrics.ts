@@ -38,12 +38,13 @@ const dateFmt = (date: string, opts: Intl.DateTimeFormatOptions) =>
     timeZone: "UTC",
   });
 
-function bucketsFor(
+export function bucketsFor(
   range: DateRange,
+  firstHour = FIRST_HOUR,
 ): { label: string; title: string; dates: string[]; hour?: number }[] {
   if (range.days === 1) {
-    return Array.from({ length: HOURS }, (_, i) => {
-      const hour = FIRST_HOUR + i;
+    return Array.from({ length: 24 - firstHour }, (_, i) => {
+      const hour = firstHour + i;
       const label = `${hour % 12 || 12}${hour < 12 ? "a" : "p"}`;
       return {
         label,
