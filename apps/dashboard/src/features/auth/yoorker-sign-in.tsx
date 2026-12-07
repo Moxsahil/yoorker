@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, unreachableHint } from "@/lib/api";
 import type { Me } from "@/lib/yoorker";
 import { DEV_NOTES } from "@/lib/dev-notes";
 
@@ -97,11 +97,7 @@ export function YoorkerSignIn() {
     try {
       await work();
     } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "Something went wrong. Is the API running on port 4000?",
-      );
+      setError(err instanceof ApiError ? err.message : unreachableHint(err));
     } finally {
       setBusy(false);
     }

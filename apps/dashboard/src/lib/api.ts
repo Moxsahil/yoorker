@@ -14,6 +14,16 @@ export class ApiError extends Error {
   }
 }
 
+export function unreachableHint(error: unknown): string {
+  if (import.meta.env.DEV) {
+    const detail = error instanceof Error ? `${error.message.replace(/\.$/, "")}. ` : "";
+    return `${detail}Check that the API on port 4000 and its database are running.`;
+  }
+  return error instanceof ApiError
+    ? "Yoorker is having trouble right now. Try again in a minute."
+    : "Check your internet connection and try again.";
+}
+
 function messageOf(body: unknown, status: number): string {
   if (body && typeof body === "object") {
     const { message, issues } = body as {
