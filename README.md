@@ -11,6 +11,7 @@ link in under 60 seconds; owners run online bookings, walk-ins and cash from one
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | Player web      | Next.js (App Router), PWA                                                                                                          |
 | Owner dashboard | React + Vite, TanStack Router + Query                                                                                              |
+| Player app      | React Native (Expo), UI only for now                                                                                               |
 | API             | NestJS (Express), modular monolith                                                                                                 |
 | Database        | PostgreSQL 16 + PostGIS + btree_gist, Kysely                                                                                       |
 | Jobs / live     | pg-boss, LISTEN/NOTIFY → SSE                                                                                                       |
@@ -22,6 +23,7 @@ link in under 60 seconds; owners run online bookings, walk-ins and cash from one
 ```
 apps/web            Player web (Next.js)
 apps/dashboard      Owner dashboard (Vite + React)
+apps/mobile         Player app (Expo, UI only, sample data)
 services/api        API (NestJS)
 packages/config     Shared tsconfig
 packages/contracts  Zod API contracts
@@ -44,6 +46,8 @@ pnpm dev            # web :3000 · dashboard :5173 · api :4000
 ```
 
 Health check: http://localhost:4000/health
+
+The player app runs on its own and isn't part of `pnpm dev`. See [apps/mobile](apps/mobile/README.md).
 
 ## Scripts
 
