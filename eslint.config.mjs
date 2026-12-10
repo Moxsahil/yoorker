@@ -11,6 +11,8 @@ export default tseslint.config(
       "**/node_modules/**",
       "**/next-env.d.ts",
       "**/.turbo/**",
+      "**/.expo/**",
+      "**/expo-env.d.ts",
     ],
   },
   js.configs.recommended,
@@ -22,8 +24,13 @@ export default tseslint.config(
     rules: { "@typescript-eslint/no-namespace": ["error", { allowDeclarations: true }] },
   },
   {
-    files: ["apps/dashboard/**/*.{ts,tsx}"],
+    files: ["apps/dashboard/**/*.{ts,tsx}", "apps/mobile/**/*.{ts,tsx}"],
     ...reactHooks.configs.flat.recommended,
+  },
+  {
+    // React Native loads images and fonts with require().
+    files: ["apps/mobile/**/*.{ts,tsx}"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
   },
   {
     files: ["**/*.cjs"],

@@ -8,6 +8,7 @@ export default {
       [
         "web",
         "dashboard",
+        "mobile",
         "api",
         "db",
         "contracts",
