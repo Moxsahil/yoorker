@@ -418,6 +418,28 @@ export function Gallery() {
             nothing is booked or charged.
           </Sub>
         </View>
+        <Press
+          onPress={() => router.push("/v2")}
+          label="Open the new design"
+          style={{
+            marginHorizontal: 16,
+            marginTop: 16,
+            height: 56,
+            borderRadius: 16,
+            backgroundColor: "#0a6b45",
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingHorizontal: 18,
+          }}
+        >
+          <T s={16} lh={22} w={700} c="#ffffff">
+            Open the new design (v2)
+          </T>
+          <T s={20} lh={22} w={700} c="#ffffff">
+            →
+          </T>
+        </Press>
         <View style={{ flexDirection: "row", gap: 8, marginHorizontal: 16, marginTop: 16 }}>
           {(["light", "dark", "auto"] as const).map((k) => (
             <Press
