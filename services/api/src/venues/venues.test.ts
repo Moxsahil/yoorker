@@ -220,6 +220,12 @@ describe("validation and conflicts", () => {
       .set("Cookie", owner.cookie)
       .send({ ...sector57, slug: "Bad Slug!" })
       .expect(400);
+    await t
+      .http()
+      .post(`/organisations/${organisationId}/venues`)
+      .set("Cookie", owner.cookie)
+      .send({ ...sector57, slug: "explore" })
+      .expect(400);
     await t.http().get("/venues/not-a-uuid").set("Cookie", owner.cookie).expect(400);
   });
 
