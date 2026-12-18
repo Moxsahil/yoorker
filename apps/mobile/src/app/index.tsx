@@ -1,5 +1,5 @@
-import { Gallery } from "@/screens/system";
+import { Splash } from "@/screens/splash";
 
-export default function IndexRoute() {
-  return <Gallery />;
+export default function Index() {
+  return <Splash />;
 }
