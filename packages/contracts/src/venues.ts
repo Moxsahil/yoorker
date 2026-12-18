@@ -37,13 +37,49 @@ export const locationSchema = z.object({
   lng: z.number().min(-180).max(180),
 });
 
+// Venue pages live at /<slug>, next to the website's own pages, which win over a venue.
+export const RESERVED_VENUE_SLUGS: readonly string[] = [
+  "about",
+  "account",
+  "admin",
+  "api",
+  "app",
+  "booked",
+  "bookings",
+  "checkout",
+  "contact",
+  "explore",
+  "for-venues",
+  "help",
+  "home",
+  "images",
+  "login",
+  "pages",
+  "pricing",
+  "privacy",
+  "profile",
+  "refunds",
+  "search",
+  "settings",
+  "sign-in",
+  "sign-up",
+  "terms",
+  "turfs",
+  "venue",
+  "venues",
+];
+
 export const venueSlugSchema = z
   .string()
   .trim()
   .toLowerCase()
   .min(3)
   .max(60)
-  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Use lowercase letters, numbers and single hyphens");
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Use lowercase letters, numbers and single hyphens")
+  .refine(
+    (slug) => !RESERVED_VENUE_SLUGS.includes(slug),
+    "That link is a Yoorker page. Choose another.",
+  );
 
 export const cityInputSchema = z.object({ name: text(80), state: text(80) });
 export type CityInput = z.infer<typeof cityInputSchema>;
