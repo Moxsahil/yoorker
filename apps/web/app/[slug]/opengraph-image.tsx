@@ -1,10 +1,14 @@
 import { ImageResponse } from "next/og";
+import { WORDMARK_RATIO, wordmarkImage } from "../../components/brand";
 import { getVenuePage } from "../../lib/api";
 import { lowestHourly, placeLine, rupees, sportsLine } from "../../lib/format";
 
 export const alt = "Venue on Yoorker";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
+
+const WORDMARK = wordmarkImage({ ink: "#ffffff", ball: "#c8f25a", line: "#0a6b45" });
+const WORDMARK_WIDTH = 190;
 
 async function googleFont(
   family: string,
@@ -32,7 +36,7 @@ export default async function Image({ params }: { params: Promise<{ slug: string
     : "Book turfs and courts near you";
   const from = venue ? lowestHourly(venue) : null;
   const price = from !== null ? `From ${rupees(from)}/hr` : "Book online";
-  const text = `Yoorker Live slots ${name} ${place} ${price} Book online in a minute`;
+  const text = `Live slots ${name} ${place} ${price} Book online in a minute`;
   const [bold, medium, rupee] = await Promise.all([
     googleFont("Outfit", 800, text),
     googleFont("Outfit", 500, text),
@@ -60,7 +64,12 @@ export default async function Image({ params }: { params: Promise<{ slug: string
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <span style={{ fontSize: 42, fontWeight: 800, letterSpacing: -1 }}>Yoorker</span>
+        <img
+          src={WORDMARK}
+          width={WORDMARK_WIDTH}
+          height={Math.round(WORDMARK_WIDTH / WORDMARK_RATIO)}
+          alt="Yoorker"
+        />
         <span
           style={{
             display: "flex",

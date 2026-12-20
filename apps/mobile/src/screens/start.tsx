@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LOGIN_HERO } from "@/data/images";
 import type { SportId } from "@/data";
 
+import { Wordmark } from "../brand";
 import { AREAS, SPORTS, sportImg } from "../data";
 import { Icon } from "../icons";
 import { face, radius, type, useTheme } from "../theme";
@@ -79,11 +80,7 @@ export function SignIn() {
           paddingBottom: insets.bottom + 12,
         }}
       >
-        <Text
-          style={{ fontFamily: face(800), fontSize: 20, letterSpacing: -0.5, color: t.c.brand }}
-        >
-          Yoorker
-        </Text>
+        <Wordmark width={104} dark={t.dark} />
         <Txt v="display" style={{ marginTop: 10 }}>
           Your next game is a few taps away
         </Txt>

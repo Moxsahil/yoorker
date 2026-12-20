@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Mark, Wordmark } from "../../components/brand";
 import { Icon } from "../../components/icon";
 import { ShareButton } from "../../components/share-button";
 import { VenueArt } from "../../components/venue-art";
@@ -80,8 +81,9 @@ export default async function VenueRoute({ params }: Props) {
   return (
     <>
       <header className="topbar">
-        <a href="/" className="logo">
-          Yoorker
+        <a href="/" className="logo" aria-label="Yoorker">
+          <Mark className="logo-mark" />
+          <Wordmark className="logo-word" />
         </a>
         <ShareButton title={venue.name} />
       </header>
@@ -166,7 +168,7 @@ export default async function VenueRoute({ params }: Props) {
           </div>
         </div>
         <footer className="foot">
-          <span className="wm">Yoorker</span>
+          <Wordmark className="wm" />
           <p>Book the exact slot you want.</p>
         </footer>
       </main>

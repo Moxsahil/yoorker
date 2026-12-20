@@ -1,0 +1,43 @@
+{
+  "fill": {
+    "automatic-gradient": "extended-srgb:0.03922,0.41961,0.27059,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "ball.svg",
+          "name": "ball"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "y.svg",
+          "name": "y"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "circles": ["watchOS"],
+    "squares": "shared"
+  }
+}

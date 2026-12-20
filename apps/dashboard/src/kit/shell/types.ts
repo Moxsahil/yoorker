@@ -33,7 +33,7 @@ export interface ShellUser {
 }
 
 export interface ShellConfig {
-  brand: { name: string; logo: LogoComponent };
+  brand: { name: string; logo: LogoComponent; wordmark?: LogoComponent };
   nav: NavGroup[];
   secondary: NavLink[];
   workspaces: Workspace[];

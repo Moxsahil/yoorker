@@ -23,8 +23,55 @@ a row in Profile → Settings, open a list of every screen grouped by flow, with
 Automatic switch. Store builds don't show it. The tabs (Home, Explore, Bookings, Profile) use the
 system tab bar, with Liquid Glass on iOS 26.
 
-The launch screen (pitch green with the ball, set in `app.json`) only appears in development and
-store builds. Expo Go shows its own loader, then the animated splash.
+Expo Go always shows its own icon and loader. The Yoorker app icon and the launch screen (pitch
+green with the cricket ball, set in `app.json`) only appear in a development build or a store
+build, which the next section makes.
+
+## Development build (Yoorker's own icon and launch screen)
+
+A development build is the Yoorker app installed on your phone, with its own icon, that loads your
+code from the dev server like Expo Go does. Razorpay's payment SDK (TURF-412) needs one too.
+Builds run in the cloud on EAS, so no Mac is needed. `eas.json` holds the build profiles; the app
+id is `com.yoorker.app` on both platforms.
+
+One-time setup, from `apps/mobile`:
+
+```bash
+npx eas-cli@latest login
+npx eas-cli@latest init
+```
+
+`npx` runs the EAS tool without a global install, which on Linux would need root.
+
+`eas init` links the app to your Expo account and adds the project id to `app.json`; commit that
+change.
+
+**Android** (free; installs as an APK):
+
+```bash
+npx eas-cli@latest build --profile development --platform android
+```
+
+When it finishes, open the link it prints on the phone and install the APK.
+
+**iPhone** (needs the Apple Developer Program):
+
+```bash
+npx eas-cli@latest device:create
+npx eas-cli@latest build --profile development --platform ios
+```
+
+`eas device:create` registers your iPhone; install the build from the link it prints. On iOS 16 or
+later, turn on Settings → Privacy & Security → Developer Mode once.
+
+Then start the dev server for the development build instead of Expo Go, and open the app:
+
+```bash
+pnpm --filter @yoorker/mobile start:dev --tunnel
+```
+
+`start` keeps serving Expo Go. A new build is only needed when native code or `app.json` changes
+(icons, splash, new native packages); screen and code changes load from the dev server.
 
 ## Layout
 

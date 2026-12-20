@@ -66,6 +66,7 @@ export function AppShell({
   const layout = useCustomizer((state) => state.layout);
   const contentWidth = useCustomizer((state) => state.contentWidth);
   const Brand = config.brand.logo;
+  const Wordmark = config.brand.wordmark;
   const links = [...config.nav.flatMap((group) => group.items), ...config.secondary];
   const home = { title: homeTitle ?? titleFor("/", links) ?? "Overview", href: "/" };
   const [menuOpen, setMenuOpen] = useState(false);
@@ -111,7 +112,10 @@ export function AppShell({
               </SheetTrigger>
               <SheetContent side="left" className="w-72">
                 <SheetHeader>
-                  <SheetTitle>{config.brand.name}</SheetTitle>
+                  <SheetTitle>
+                    {Wordmark ? <Wordmark className="h-5 w-auto" /> : null}
+                    <span className={Wordmark ? "sr-only" : undefined}>{config.brand.name}</span>
+                  </SheetTitle>
                 </SheetHeader>
                 <nav className="flex flex-col gap-1 px-2">
                   {links.map((link) => (
@@ -130,10 +134,11 @@ export function AppShell({
               </SheetContent>
             </Sheet>
             <Link href="/" className="flex items-center gap-2 font-medium">
-              <span className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                <Brand className="size-4" />
+              <Brand className="size-7" />
+              {Wordmark ? <Wordmark className="hidden h-5 w-auto sm:block" /> : null}
+              <span className={Wordmark ? "sr-only" : "sr-only sm:not-sr-only"}>
+                {config.brand.name}
               </span>
-              <span className="sr-only sm:not-sr-only">{config.brand.name}</span>
             </Link>
             <TopNav groups={config.nav} />
             {toolbar}
