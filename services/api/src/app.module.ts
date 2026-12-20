@@ -8,6 +8,7 @@ import { DatabaseModule } from "./database/database.module";
 import { EventsModule } from "./events/events.module";
 import { HealthController } from "./health/health.controller";
 import { JobsModule } from "./jobs/jobs.module";
+import { LedgerModule } from "./ledger/ledger.module";
 import { MembersModule } from "./members/members.module";
 import { ObservabilityModule } from "./observability/observability.module";
 import { PhotosModule } from "./photos/photos.module";
@@ -34,6 +35,7 @@ import { VenuesModule } from "./venues/venues.module";
     SlotsModule,
     BookingsModule,
     EventsModule,
+    LedgerModule,
     VenuePageModule,
   ],
   controllers: [HealthController],

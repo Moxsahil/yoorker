@@ -4,7 +4,9 @@
 - **Status:** In review
 - **Created:** 2026-12-18
 - **Updated:** 2026-12-19: our own checkout page on Razorpay Custom Checkout; UPI app buttons
-  and QR instead of typing a UPI ID; ledger and payments split into two migrations
+  and QR instead of typing a UPI ID; ledger and payments split into two migrations.
+  2026-12-20: ledger details settled while building TURF-404 (sealed entries, reversals, one line
+  per account)
 - **Related:** TURF-401 to 405, TURF-411, TURF-110 (Sprint 5); TURF-503, 504, 603 (Sprint 6);
   TURF-501, 410 (Sprint 7); TURF-412 (Sprint 8); TURF-407 (Sprint 10); RFC-001, ADR-0002,
   ADR-0006, ADR-0007
@@ -112,8 +114,10 @@ CREATE TABLE ledger_entry (
     source_key text NOT NULL UNIQUE,  -- 'payment:pay_…', 'refund:<id>', 'desk:<booking id>'
     venue_id uuid NOT NULL REFERENCES venue (id),
     booking_id uuid REFERENCES booking (id),
-    occurred_at timestamptz NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now()
+    reverses_entry_id bigint UNIQUE REFERENCES ledger_entry (id),  -- REVERSAL entries only
+    occurred_at timestamptz NOT NULL,  -- when the money moved
+    created_at timestamptz NOT NULL DEFAULT now(),  -- when we recorded it
+    txid xid8 NOT NULL DEFAULT pg_current_xact_id()  -- the transaction that posted it
 );
 
 -- Positive = debit, negative = credit. Each entry sums to zero.
@@ -121,7 +125,8 @@ CREATE TABLE ledger_line (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     entry_id bigint NOT NULL REFERENCES ledger_entry (id),
     account ledger_account NOT NULL,
-    amount_paise bigint NOT NULL CHECK (amount_paise <> 0)
+    amount_paise bigint NOT NULL CHECK (amount_paise <> 0),
+    UNIQUE (entry_id, account)
 );
 ```
 
@@ -209,9 +214,13 @@ Rules the database enforces (triggers in `0015`, the over-refund rule in `0016`)
 
 - **Balanced:** a deferred constraint trigger checks at commit that every new entry has at least
   two lines and that they sum to zero (`YK010`).
-- **Append-only:** `UPDATE` and `DELETE` on `ledger_entry` and `ledger_line` raise an error. A
-  mistake is corrected by a new `REVERSAL` entry. The one exception is `0016` adding its two
-  columns, which happens before any payment entry exists.
+- **Append-only:** `UPDATE`, `DELETE` and `TRUNCATE` on `ledger_entry` and `ledger_line` raise
+  an error (`YK012`). A mistake is corrected by a new `REVERSAL` entry, which names the entry it
+  reverses; an entry can be reversed once. `0016` adds two columns, which is a schema change, not
+  a row change.
+- **Sealed:** lines can only be added in the transaction that created their entry (`YK012`), so
+  a posted entry can't gain a balanced pair of lines later.
+- **One line per account per entry**, and a source key shaped like `kind:id`.
 - **Once per event:** `source_key` is unique, so posting the same payment or refund twice fails
   instead of doubling the books.
 - **No over-refund:** inserting a refund locks its payment row and checks that the payment's
