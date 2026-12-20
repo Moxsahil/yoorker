@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { Mark, Wordmark } from "../../components/brand";
 import { CITIES, rupees, sportPage, type Player, type Slot, type Venue } from "./data";
 
 const PATHS = {
@@ -86,11 +87,9 @@ export function Star() {
 
 export function Logo({ href }: { href: string }) {
   return (
-    <Link href={href} className="y-logo">
-      <span className="y-logo-mark">
-        <Icon name="ball" size={20} />
-      </span>
-      <span className="y-logo-word">Yoorker</span>
+    <Link href={href} className="y-logo" aria-label="Yoorker">
+      <Mark className="y-logo-mark" />
+      <Wordmark className="y-logo-word" />
     </Link>
   );
 }

@@ -23,7 +23,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
           className="absolute inset-0 -z-10 size-full object-cover"
         />
         <Link href="/" className="w-fit">
-          <BrandLogo />
+          <BrandLogo onDark />
         </Link>
         <div className="mt-auto flex max-w-md flex-col gap-6 pb-10">
           <p className="text-3xl leading-tight font-semibold tracking-tight text-balance">

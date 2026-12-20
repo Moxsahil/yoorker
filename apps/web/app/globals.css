@@ -170,12 +170,22 @@ button:disabled {
   color: #fff;
 }
 .logo {
-  font-family: var(--font-display), system-ui, sans-serif;
-  font-weight: 900;
-  font-size: 1.375rem;
-  letter-spacing: -0.03em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   color: #fff;
   text-decoration: none;
+  --logo-ball: #c8f25a;
+  --logo-seam: #0a6b45;
+  --logo-patch: #0a6b45;
+}
+.logo-mark {
+  width: 28px;
+  height: 28px;
+}
+.logo-word {
+  height: 22px;
+  width: auto;
 }
 .ibtn {
   display: inline-flex;
@@ -743,11 +753,13 @@ button:disabled {
   padding: 36px 16px 48px;
 }
 .foot .wm {
-  font-family: var(--font-display), system-ui, sans-serif;
-  font-weight: 900;
-  font-size: 2.5rem;
-  letter-spacing: -0.04em;
+  display: block;
+  height: 40px;
+  width: auto;
   color: var(--line-2);
+  --logo-ball: var(--line-2);
+  --logo-seam: var(--bg);
+  --logo-patch: var(--bg);
 }
 .foot p {
   color: var(--faint);

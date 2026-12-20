@@ -16,6 +16,9 @@
   --pitch: #0a6b45;
   --pitch-2: #0c754c;
   --volt: #c8f25a;
+  --logo-ball: #0a6b45;
+  --logo-seam: #ffffff;
+  --logo-patch: #ffffff;
   --danger: #c8322b;
   --danger-soft: #fdecea;
   --warning: #9a4a06;
@@ -60,6 +63,9 @@
     --on-brand: #06140c;
     --pitch: #11573a;
     --pitch-2: #146243;
+    --logo-ball: #c8f25a;
+    --logo-seam: #0a6b45;
+    --logo-patch: #0a6b45;
     --danger: #f2665e;
     --danger-soft: #3a1715;
     --warning: #f5a524;
@@ -1333,19 +1339,16 @@ button.y-slot:disabled {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: -0.6px;
+  color: var(--ink);
 }
 .y-logo-mark {
   flex: none;
   width: 34px;
   height: 34px;
-  border-radius: 999px;
-  background: var(--brand);
-  color: var(--on-brand);
-  display: grid;
-  place-items: center;
+}
+.y-logo-word {
+  height: 26px;
+  width: auto;
 }
 .y-loc {
   display: flex;
@@ -3807,9 +3810,11 @@ button.y-slot:disabled {
   color: #a3a9a1;
   max-width: 34ch;
 }
-.y-foot .y-logo-mark {
-  background: #3cc47c;
-  color: #06140c;
+.y-foot .y-logo {
+  color: #f1f3ef;
+  --logo-ball: #c8f25a;
+  --logo-seam: #0a6b45;
+  --logo-patch: #0a6b45;
 }
 .y-foot .y-store {
   border-color: #30362f;

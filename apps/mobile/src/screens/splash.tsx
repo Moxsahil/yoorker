@@ -14,8 +14,8 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Circle, Path } from "react-native-svg";
 
+import { CricketBall, Wordmark } from "../brand";
 import { face } from "../theme";
 
 const SPLASH_GREEN = "#0a6b45";
@@ -24,23 +24,6 @@ const BALL = 88;
 const RISE = 64;
 const TOTAL = 2300;
 const settle = Easing.bezier(0.2, 0.8, 0.2, 1);
-
-function Ball() {
-  return (
-    <Svg width={BALL} height={BALL} viewBox="0 0 88 88">
-      <Circle cx={44} cy={44} r={44} fill={VOLT} />
-      <Path
-        d="M6 30c26 14 50 14 76 0M6 58c26-14 50-14 76 0"
-        fill="none"
-        stroke="#121412"
-        strokeOpacity={0.4}
-        strokeWidth={3.5}
-        strokeLinecap="round"
-      />
-      <Circle cx={30} cy={26} r={14} fill="#ffffff" opacity={0.22} />
-    </Svg>
-  );
-}
 
 export function Splash() {
   const insets = useSafeAreaInsets();
@@ -168,7 +151,7 @@ export function Splash() {
           ]}
         />
         <Animated.View style={ball}>
-          <Ball />
+          <CricketBall size={BALL} />
         </Animated.View>
       </Animated.View>
 
@@ -181,20 +164,9 @@ export function Splash() {
           alignItems: "center",
         }}
       >
-        <Animated.Text
-          style={[
-            {
-              fontFamily: face(800),
-              fontSize: 48,
-              lineHeight: 54,
-              letterSpacing: -1.6,
-              color: "#ffffff",
-            },
-            wordmark,
-          ]}
-        >
-          Yoorker
-        </Animated.Text>
+        <Animated.View style={wordmark}>
+          <Wordmark width={204} dark />
+        </Animated.View>
         <Animated.Text
           style={[
             { fontFamily: face(500), fontSize: 17, lineHeight: 24, color: "#ffffff", marginTop: 6 },
