@@ -85,6 +85,23 @@ export const PAYMENT_MOVES: Record<PaymentStatus, readonly PaymentStatus[]> = {
   REFUNDED: [],
 };
 
+export const LEDGER_KINDS = ["PAYMENT", "REFUND", "DESK_PAYMENT", "REVERSAL"] as const;
+export type LedgerKind = (typeof LEDGER_KINDS)[number];
+
+export const LEDGER_ACCOUNTS = [
+  "RAZORPAY_BALANCE",
+  "GATEWAY_FEES",
+  "VENUE_SALES",
+  "VENUE_REFUNDS",
+  "DISCOUNTS",
+  "COLLECTED_AT_VENUE",
+  "PAYMENTS_TO_RETURN",
+  "COMMISSION_CHARGED",
+  "PLATFORM_COMMISSION",
+  "SETTLED_TO_BANK",
+] as const;
+export type LedgerAccount = (typeof LEDGER_ACCOUNTS)[number];
+
 export const IDENTITY_PROVIDERS = ["GOOGLE"] as const;
 export type IdentityProvider = (typeof IDENTITY_PROVIDERS)[number];
 
@@ -320,6 +337,28 @@ export interface OutboxTable {
   published_at: Nullable<Date>;
 }
 
+export interface LedgerEntryTable {
+  /** bigint: node-postgres returns int8 as a string. */
+  id: Generated<string>;
+  kind: LedgerKind;
+  source_key: string;
+  venue_id: string;
+  booking_id: Nullable<string>;
+  reverses_entry_id: Nullable<string>;
+  occurred_at: Date;
+  created_at: CreatedAt;
+  /** The transaction that posted the entry. Lines can only be added inside it. */
+  txid: ColumnType<string, never, never>;
+}
+
+export interface LedgerLineTable {
+  id: Generated<string>;
+  entry_id: string;
+  account: LedgerAccount;
+  /** Positive is a debit, negative a credit. bigint, so it reads back as a string. */
+  amount_paise: ColumnType<string, number, never>;
+}
+
 export interface Database {
   app_user: AppUserTable;
   organisation: OrganisationTable;
@@ -335,6 +374,8 @@ export interface Database {
   blackout: BlackoutTable;
   booking: BookingTable;
   outbox: OutboxTable;
+  ledger_entry: LedgerEntryTable;
+  ledger_line: LedgerLineTable;
   audit_log: AuditLogTable;
   otp_challenge: OtpChallengeTable;
   user_session: UserSessionTable;
