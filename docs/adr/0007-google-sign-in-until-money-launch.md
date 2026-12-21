@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-16
 - **Amends:** TURF-101, ADR-0006 (WhatsApp OTP and SMS rows), RFC-001 § Data model
+- **Amended by:** ADR-0008 (the mobile app gets a session token instead of the cookie)
 
 ## Context
 

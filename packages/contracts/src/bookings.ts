@@ -285,3 +285,31 @@ export const liveBoardSchema = z.object({
   courts: z.array(liveCourtSchema),
 });
 export type LiveBoard = z.infer<typeof liveBoardSchema>;
+
+export const MY_BOOKING_VIEWS = ["upcoming", "past"] as const;
+export type MyBookingView = (typeof MY_BOOKING_VIEWS)[number];
+
+export const myBookingsQuerySchema = z.object({
+  when: z.enum(MY_BOOKING_VIEWS).default("upcoming"),
+  cursor: z.string().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type MyBookingsQuery = z.infer<typeof myBookingsQuerySchema>;
+
+export const myBookingSchema = bookingSchema.extend({
+  courtName: z.string(),
+  venue: z.object({
+    slug: z.string(),
+    name: z.string(),
+    locality: z.string().nullable(),
+    city: z.string(),
+    photo: z.url().nullable(),
+  }),
+});
+export type MyBooking = z.infer<typeof myBookingSchema>;
+
+export const myBookingsSchema = z.object({
+  items: z.array(myBookingSchema),
+  nextCursor: z.string().nullable(),
+});
+export type MyBookings = z.infer<typeof myBookingsSchema>;

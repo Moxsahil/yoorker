@@ -1,6 +1,7 @@
 export * from "./auth";
 export * from "./blocks";
 export * from "./bookings";
+export * from "./discover";
 export * from "./members";
 export * from "./overview";
 export * from "./payments";

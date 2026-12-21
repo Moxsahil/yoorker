@@ -5,14 +5,23 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { HOLD_MINUTES, type Booking, type CreateBooking } from "@yoorker/contracts";
+import {
+  HOLD_MINUTES,
+  type Booking,
+  type CreateBooking,
+  type MyBookings,
+  type MyBookingsQuery,
+} from "@yoorker/contracts";
 import type { Database, Db } from "@yoorker/db";
 import { sql, type Kysely } from "kysely";
 import { canSeeVenue, MembershipService } from "../auth/membership.service";
 import type { Actor } from "../common/actor";
 import { CLOCK, type Clock } from "../common/clock";
+import { decodeCursor, encodeCursor } from "../common/cursor";
 import { DB } from "../database/database.module";
 import { hasPaymentOrder } from "../payments/being-paid";
+import { coverPhotoKey, coverPhotoUrl } from "../photos/cover-photo";
+import { PHOTO_STORAGE, type PhotoStorage } from "../photos/photo-storage";
 import { quote } from "../pricing/pricing";
 import { packagePriceFor } from "../pricing/pricing.service";
 import { utcToLocal } from "../schedule/local-time";
@@ -52,6 +61,13 @@ function selectBookings(db: Kysely<Database>) {
     ]);
 }
 
+const upcoming = (now: Date) =>
+  sql<boolean>`upper(booking.during) > ${now} and (booking.status = 'CONFIRMED' or (booking.status = 'HELD' and (booking.hold_expires_at > ${now} or ${hasPaymentOrder})))`;
+
+/** A cancelled online hold that was never paid is an abandoned checkout, not a booking. */
+const past = (now: Date) =>
+  sql<boolean>`(booking.status in ('COMPLETED', 'NO_SHOW') or (booking.status = 'CONFIRMED' and upper(booking.during) <= ${now}) or (booking.status = 'CANCELLED' and (booking.source <> 'ONLINE' or booking.payment_status <> 'NOT_PAID')))`;
+
 export const bookingReference = (number: string | number) =>
   `BK-${String(number).padStart(5, "0")}`;
 
@@ -87,6 +103,7 @@ export class BookingsService {
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly slots: SlotsService,
     private readonly memberships: MembershipService,
+    @Inject(PHOTO_STORAGE) private readonly storage: PhotoStorage,
   ) {}
 
   async hold(
@@ -190,6 +207,52 @@ export class BookingsService {
       .executeTakeFirst();
     if (!row || !(await this.canSee(actor, row))) throw new NotFoundException("Booking not found");
     return toBooking(row);
+  }
+
+  async mine(actor: Actor, query: MyBookingsQuery): Promise<MyBookings> {
+    const now = this.clock.now();
+    const order = query.when === "upcoming" ? "asc" : "desc";
+    let rows = selectBookings(this.db)
+      .innerJoin("city", "city.id", "venue.city_id")
+      .select([
+        "court.name as courtName",
+        "venue.slug as venueSlug",
+        "venue.name as venueName",
+        "venue.locality as venueLocality",
+        "city.name as cityName",
+        coverPhotoKey.as("photoKey"),
+      ])
+      .where("booking.player_id", "=", actor.userId)
+      .where(query.when === "upcoming" ? upcoming(now) : past(now));
+    if (query.cursor) {
+      const { startsAt, id } = decodeCursor(query.cursor);
+      rows = rows.where(
+        order === "asc"
+          ? sql<boolean>`(lower(booking.during), booking.id) > (${startsAt}::timestamptz, ${id}::uuid)`
+          : sql<boolean>`(lower(booking.during), booking.id) < (${startsAt}::timestamptz, ${id}::uuid)`,
+      );
+    }
+    const found = await rows
+      .orderBy(sql`lower(booking.during)`, order)
+      .orderBy("booking.id", order)
+      .limit(query.limit + 1)
+      .execute();
+    const page = found.slice(0, query.limit);
+    const last = page.at(-1);
+    return {
+      items: page.map((row) => ({
+        ...toBooking(row),
+        courtName: row.courtName,
+        venue: {
+          slug: row.venueSlug,
+          name: row.venueName,
+          locality: row.venueLocality,
+          city: row.cityName,
+          photo: coverPhotoUrl(this.storage, row.photoKey),
+        },
+      })),
+      nextCursor: found.length > query.limit && last ? encodeCursor(last.startsAt, last.id) : null,
+    };
   }
 
   async cancelHold(actor: Actor, bookingId: string): Promise<Booking> {

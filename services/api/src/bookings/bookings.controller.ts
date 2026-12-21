@@ -1,5 +1,22 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Res } from "@nestjs/common";
-import { createBookingSchema, type Booking, type CreateBooking } from "@yoorker/contracts";
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Res,
+} from "@nestjs/common";
+import {
+  createBookingSchema,
+  myBookingsQuerySchema,
+  type Booking,
+  type CreateBooking,
+  type MyBookings,
+  type MyBookingsQuery,
+} from "@yoorker/contracts";
 import type { Response } from "express";
 import { CurrentActor, type Actor } from "../common/actor";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
@@ -21,6 +38,14 @@ export class BookingsController {
     const { booking, created } = await this.bookings.hold(actor, courtId, body);
     res.status(created ? 201 : 200);
     return booking;
+  }
+
+  @Get("me/bookings")
+  mine(
+    @CurrentActor() actor: Actor,
+    @Query(new ZodValidationPipe(myBookingsQuerySchema)) query: MyBookingsQuery,
+  ): Promise<MyBookings> {
+    return this.bookings.mine(actor, query);
   }
 
   @Get("bookings/:bookingId")

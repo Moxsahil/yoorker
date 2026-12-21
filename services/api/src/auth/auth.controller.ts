@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Inject,
   Patch,
@@ -16,6 +17,7 @@ import {
   otpRequestSchema,
   otpVerifySchema,
   updateProfileSchema,
+  type AppSession,
   type GoogleSignIn,
   type MeResponse,
   type OtpRequest,
@@ -56,10 +58,18 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<MeResponse> {
-    const profile = await this.google.verify(body.idToken);
-    if (!profile) throw new UnauthorizedException("Google sign-in failed. Please try again.");
-    const userId = await this.googleSignIn.signIn(profile);
-    return this.startSession(userId, req, res);
+    return this.startSession(await this.googleUser(body.idToken), req, res);
+  }
+
+  @Public()
+  @Post("app/google")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  async appSignInWithGoogle(
+    @Body(new ZodValidationPipe(googleSignInSchema)) body: GoogleSignIn,
+    @Req() req: Request,
+  ): Promise<AppSession> {
+    return this.startAppSession(await this.googleUser(body.idToken), req);
   }
 
   @Public()
@@ -84,6 +94,18 @@ export class AuthController {
     this.requirePhoneOtp();
     const userId = await this.otp.verify(body.challengeId, body.code);
     return this.startSession(userId, req, res);
+  }
+
+  @Public()
+  @Post("app/otp/verify")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  async appVerify(
+    @Body(new ZodValidationPipe(otpVerifySchema)) body: OtpVerify,
+    @Req() req: Request,
+  ): Promise<AppSession> {
+    this.requirePhoneOtp();
+    return this.startAppSession(await this.otp.verify(body.challengeId, body.code), req);
   }
 
   @Get("me")
@@ -119,12 +141,25 @@ export class AuthController {
     }
   }
 
+  private async googleUser(idToken: string): Promise<string> {
+    const profile = await this.google.verify(idToken);
+    if (!profile) throw new UnauthorizedException("Google sign-in failed. Please try again.");
+    return this.googleSignIn.signIn(profile);
+  }
+
   private async startSession(userId: string, req: Request, res: Response): Promise<MeResponse> {
-    const { token } = await this.sessions.create(userId, {
-      userAgent: req.headers["user-agent"],
-      ip: req.ip ?? null,
-    });
+    const { token } = await this.sessions.create(userId, sessionMeta(req));
     res.cookie(SESSION_COOKIE, token, sessionCookieOptions(this.env));
     return this.memberships.me(userId);
   }
+
+  private async startAppSession(userId: string, req: Request): Promise<AppSession> {
+    const { token, expiresAt } = await this.sessions.create(userId, sessionMeta(req));
+    return { token, expiresAt: expiresAt.toISOString(), me: await this.memberships.me(userId) };
+  }
 }
+
+const sessionMeta = (req: Request) => ({
+  userAgent: req.headers["user-agent"],
+  ip: req.ip ?? null,
+});

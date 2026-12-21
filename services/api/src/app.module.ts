@@ -5,6 +5,7 @@ import { BookingsModule } from "./bookings/bookings.module";
 import { LoggerModule } from "./common/logger.module";
 import { ConfigModule } from "./config/config.module";
 import { DatabaseModule } from "./database/database.module";
+import { DiscoverModule } from "./discover/discover.module";
 import { EventsModule } from "./events/events.module";
 import { HealthController } from "./health/health.controller";
 import { JobsModule } from "./jobs/jobs.module";
@@ -39,6 +40,7 @@ import { VenuesModule } from "./venues/venues.module";
     LedgerModule,
     PaymentsModule,
     VenuePageModule,
+    DiscoverModule,
   ],
   controllers: [HealthController],
 })
