@@ -19,12 +19,14 @@ import {
   type ErrorContext,
   type ErrorReporter,
 } from "../observability/error-reporter";
+import { RAZORPAY } from "../payments/razorpay";
 import {
   PHOTO_STORAGE,
   type PhotoStorage,
   type PresignedUpload,
   type StoredObject,
 } from "../photos/photo-storage";
+import { FakeRazorpay } from "./fake-razorpay";
 
 export class CapturingOtpSender implements OtpSender {
   readonly codes = new Map<string, string>();
@@ -105,6 +107,7 @@ export interface TestApp {
   google: FakeGoogleVerifier;
   errors: CapturingErrorReporter;
   photos: FakePhotoStorage;
+  razorpay: FakeRazorpay;
   clock: FakeClock;
   signIn(mobile: string): Promise<{ userId: string; cookie: string }>;
   signInWithGoogle(
@@ -121,6 +124,7 @@ export async function createTestApp(
   const google = new FakeGoogleVerifier();
   const errors = new CapturingErrorReporter();
   const photos = new FakePhotoStorage();
+  const razorpay = new FakeRazorpay();
   const clock = new FakeClock();
   const env = loadEnv({
     NODE_ENV: "test",
@@ -144,6 +148,8 @@ export async function createTestApp(
     .useValue(errors)
     .overrideProvider(PHOTO_STORAGE)
     .useValue(photos)
+    .overrideProvider(RAZORPAY)
+    .useValue(razorpay)
     .overrideProvider(CLOCK)
     .useValue(clock)
     .compile();
@@ -160,6 +166,7 @@ export async function createTestApp(
     google,
     errors,
     photos,
+    razorpay,
     clock,
     async signIn(mobile) {
       const asked = await http().post("/auth/otp/request").send({ phone: mobile }).expect(202);

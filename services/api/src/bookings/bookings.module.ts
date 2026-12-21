@@ -21,5 +21,6 @@ import { OverviewService } from "./overview.service";
     OverviewService,
     { provide: CLOCK, useValue: systemClock },
   ],
+  exports: [BookingsService],
 })
 export class BookingsModule {}

@@ -3,6 +3,7 @@ export * from "./blocks";
 export * from "./bookings";
 export * from "./members";
 export * from "./overview";
+export * from "./payments";
 export * from "./photos";
 export * from "./pricing";
 export * from "./schedule";

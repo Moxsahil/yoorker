@@ -6,7 +6,9 @@
 - **Updated:** 2026-12-19: our own checkout page on Razorpay Custom Checkout; UPI app buttons
   and QR instead of typing a UPI ID; ledger and payments split into two migrations.
   2026-12-20: ledger details settled while building TURF-404 (sealed entries, reversals, one line
-  per account)
+  per account). TURF-402 built: `0016` holds orders and payments only, and refunds, the webhook
+  inbox and reconciliation runs arrive with the tickets that use them; holds being paid for keep
+  their time until a checkout sweep asks Razorpay
 - **Related:** TURF-401 to 405, TURF-411, TURF-110 (Sprint 5); TURF-503, 504, 603 (Sprint 6);
   TURF-501, 410 (Sprint 7); TURF-412 (Sprint 8); TURF-407 (Sprint 10); RFC-001, ADR-0002,
   ADR-0006, ADR-0007
@@ -83,9 +85,10 @@ This replaces RFC-001's "only the webhook confirms" with "only Razorpay-signed d
 
 ### Accounts and keys
 
-- Test mode now: one Razorpay account named `platform`, configured by three API variables:
-  `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. Set all three or none,
-  like the R2 variables. With none, checkout answers "Online payment isn't switched on".
+- Test mode now: one Razorpay account named `platform`, configured by API variables:
+  `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (TURF-402), then `RAZORPAY_WEBHOOK_SECRET` with
+  the webhook (TURF-403). Set the keys together or not at all, like the R2 variables. With none,
+  checkout answers "Online payment isn't switched on".
 - The API refuses to start with a live key (`rzp_live_…`) unless `PAYMENTS_LIVE=true`, so the
   personal plan can't take real money by accident.
 - Every order row records its `account`, and the webhook URL names it
@@ -96,7 +99,9 @@ This replaces RFC-001's "only the webhook confirms" with "only Razorpay-signed d
 
 ### Data model
 
-Two migrations, in ticket order: the ledger first (TURF-404), then payments (TURF-402, 403).
+Migrations in ticket order, each adding only what its ticket uses: the ledger first
+(TURF-404), then orders and payments (TURF-402). The refund, webhook and reconciliation tables
+below come with TURF-405, TURF-403 and the nightly reconciliation, in their own migrations.
 
 `0015_ledger.sql`:
 
@@ -130,15 +135,12 @@ CREATE TABLE ledger_line (
 );
 ```
 
-`0016_payments.sql`:
+`0016_payments.sql` (TURF-402), then what later tickets add:
 
 ```sql
 CREATE TYPE payment_purpose AS ENUM ('BOOKING', 'SHARE');
 CREATE TYPE payment_state AS ENUM ('AUTHORIZED', 'CAPTURED', 'FAILED');
 CREATE TYPE payment_outcome AS ENUM ('CONFIRMED_BOOKING', 'LATE', 'DUPLICATE', 'SHARE');
-CREATE TYPE refund_reason AS ENUM
-  ('LATE_PAYMENT', 'DUPLICATE', 'CANCELLATION', 'OWNER_CANCELLED', 'SHARE_PAID');
-CREATE TYPE refund_state AS ENUM ('PENDING', 'SENT', 'PROCESSED', 'FAILED');
 
 -- One Razorpay order per thing being paid for; one BOOKING order per booking.
 CREATE TABLE payment_order (
@@ -164,10 +166,17 @@ CREATE TABLE payment (
     amount_paise integer NOT NULL CHECK (amount_paise > 0),
     fee_paise integer CHECK (fee_paise >= 0),
     tax_paise integer CHECK (tax_paise >= 0),
-    captured_at timestamptz,
+    captured_at timestamptz,  -- when we first saw it captured; the ledger entry's occurred_at
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE ledger_entry ADD COLUMN payment_id uuid REFERENCES payment (id);
+
+-- Later migrations, with the tickets that use them (TURF-405, TURF-403, reconciliation):
+CREATE TYPE refund_reason AS ENUM
+  ('LATE_PAYMENT', 'DUPLICATE', 'CANCELLATION', 'OWNER_CANCELLED', 'SHARE_PAID');
+CREATE TYPE refund_state AS ENUM ('PENDING', 'SENT', 'PROCESSED', 'FAILED');
 
 -- A refund is decided in our transaction first, then sent to Razorpay by a job.
 CREATE TABLE refund (
@@ -205,19 +214,18 @@ CREATE TABLE reconciliation_run (
     problems jsonb NOT NULL DEFAULT '[]'
 );
 
-ALTER TABLE ledger_entry
-    ADD COLUMN payment_id uuid REFERENCES payment (id),
-    ADD COLUMN refund_id uuid REFERENCES refund (id);
+ALTER TABLE ledger_entry ADD COLUMN refund_id uuid REFERENCES refund (id);
 ```
 
-Rules the database enforces (triggers in `0015`, the over-refund rule in `0016`):
+Rules the database enforces (ledger triggers in `0015`, payment rules in `0016`, the
+over-refund rule with the refund table):
 
 - **Balanced:** a deferred constraint trigger checks at commit that every new entry has at least
   two lines and that they sum to zero (`YK010`).
 - **Append-only:** `UPDATE`, `DELETE` and `TRUNCATE` on `ledger_entry` and `ledger_line` raise
   an error (`YK012`). A mistake is corrected by a new `REVERSAL` entry, which names the entry it
-  reverses; an entry can be reversed once. `0016` adds two columns, which is a schema change, not
-  a row change.
+  reverses; an entry can be reversed once. Adding `payment_id` and `refund_id` is a schema
+  change, not a row change.
 - **Sealed:** lines can only be added in the transaction that created their entry (`YK012`), so
   a posted entry can't gain a balanced pair of lines later.
 - **One line per account per entry**, and a source key shaped like `kind:id`.
@@ -225,6 +233,12 @@ Rules the database enforces (triggers in `0015`, the over-refund rule in `0016`)
   instead of doubling the books.
 - **No over-refund:** inserting a refund locks its payment row and checks that the payment's
   refunds (except failed ones) don't exceed its amount (`YK011`).
+- **Payments only move forward** (`YK003`): `FAILED` may still become `AUTHORIZED` or `CAPTURED`
+  (Razorpay's late authorization), `AUTHORIZED` only `CAPTURED`, and `CAPTURED` is final. An
+  outcome is set once, only on a captured payment, and a payment's order, id and amount never
+  change. Fees can't exceed the amount, nor GST the fee.
+- **A hold being paid for keeps its time:** a block can't be added over a `HELD` booking that has
+  a Razorpay order, even after its 5 minutes (`YK002`).
 
 ### Ledger accounts and postings
 
@@ -342,6 +356,8 @@ amount, a countdown to the end of the hold, and the payment methods:
      passed, because a `HELD` row still occupies it under the exclusion constraint.
    - booking `EXPIRED` or `CANCELLED` → outcome `LATE`, refund `LATE_PAYMENT` for the full amount.
    - booking already `PAID` by another payment → outcome `DUPLICATE`, refund `DUPLICATE`.
+   - Until TURF-405 the money is recorded as owed back (`PAYMENTS_TO_RETURN`) and logged; 405
+     creates the refunds for every `LATE` and `DUPLICATE` payment that has none.
 4. Post the ledger entry with `source_key = 'payment:<razorpay id>'`. The unique key is the last
    safety net: if two settles ever got past the lock, the second rolls back.
 5. Commit. The booking trigger writes `slot_changed` to the outbox, so open venue pages update.
@@ -349,11 +365,14 @@ amount, a countdown to the end of the hold, and the payment methods:
 **3. The hold runs out while the player is paying**
 
 - `hold.sweep` (every minute) expires plain holds as today. A hold with a Razorpay order is
-  expired only after the sweeper asks Razorpay for that order's payments: captured → `settle`
-  (the booking is confirmed); authorized → leave it for the next run, for up to 10 minutes, then
-  expire it; none or failed → `EXPIRED`. A payment captured after that is a late payment.
-- The in-line expiry in `BookingsService.hold()` skips holds that have an order, so it never
-  expires a hold that may have been paid. The next player sees "Just taken" for up to a minute.
+  left to `checkout.sweep` (every minute), which asks Razorpay for that order's payments and
+  settles each: captured → the booking is confirmed; authorized → leave it for the next run, for
+  up to 10 minutes past the hold, then expire it; none or failed → `EXPIRED`. If Razorpay can't
+  answer, it also waits up to those 10 minutes. A payment captured after that is a late payment.
+- The in-line expiry in `BookingsService.hold()` and the desk skips holds that have an order, so
+  nothing expires a hold that may have been paid. Until the sweep lets it go, the player slot
+  list shows it held, the desk lists it and blocks can't cover it; the next player sees "Just
+  taken" for up to a minute.
 
 **4. Refunds** (late, duplicate now; cancellation in Sprint 6; share in Sprint 7)
 

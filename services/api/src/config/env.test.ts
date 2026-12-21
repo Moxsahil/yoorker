@@ -93,4 +93,43 @@ describe("loadEnv", () => {
       loadEnv({ ...base, ...r2, R2_PUBLIC_URL: "https://staging-photos.yoorker.com/" }),
     ).toThrow(/R2_PUBLIC_URL/);
   });
+
+  it("turns online payment on only with both Razorpay keys, and live keys only on purpose", () => {
+    const keys = {
+      RAZORPAY_KEY_ID: "rzp_test_AbCdEf0123456789",
+      RAZORPAY_KEY_SECRET: "test-secret-0123456789ab",
+    };
+    expect(loadEnv(base).RAZORPAY).toBeNull();
+    expect(loadEnv({ ...base, RAZORPAY_KEY_ID: "", RAZORPAY_KEY_SECRET: "" }).RAZORPAY).toBeNull();
+    expect(loadEnv({ ...base, ...keys }).RAZORPAY).toEqual({
+      account: "platform",
+      keyId: "rzp_test_AbCdEf0123456789",
+      keySecret: "test-secret-0123456789ab",
+      testMode: true,
+    });
+    expect(() => loadEnv({ ...base, RAZORPAY_KEY_ID: keys.RAZORPAY_KEY_ID })).toThrow(
+      /Set both RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET, or neither\s+→ at RAZORPAY_KEY_SECRET/,
+    );
+    expect(() => loadEnv({ ...base, ...keys, RAZORPAY_KEY_ID: "key_AbCdEf0123456789" })).toThrow(
+      /RAZORPAY_KEY_ID must be a key id/,
+    );
+
+    const live = { ...keys, RAZORPAY_KEY_ID: "rzp_live_AbCdEf0123456789" };
+    expect(() => loadEnv({ ...base, ...live })).toThrow(/live key[\s\S]*PAYMENTS_LIVE=true/);
+    expect(() => loadEnv({ ...base, ...live, PAYMENTS_LIVE: "false" })).toThrow(/PAYMENTS_LIVE/);
+    expect(loadEnv({ ...base, ...live, PAYMENTS_LIVE: "true" }).RAZORPAY).toMatchObject({
+      testMode: false,
+    });
+  });
+
+  it("never prints a Razorpay secret when it rejects one", () => {
+    const secret = "short-secret";
+    expect(() =>
+      loadEnv({
+        ...base,
+        RAZORPAY_KEY_ID: "rzp_test_AbCdEf0123456789",
+        RAZORPAY_KEY_SECRET: secret,
+      }),
+    ).toThrow(expect.objectContaining({ message: expect.not.stringContaining(secret) }));
+  });
 });

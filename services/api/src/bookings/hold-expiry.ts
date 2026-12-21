@@ -5,6 +5,7 @@ import type { PgBoss } from "pg-boss";
 import { CLOCK, type Clock } from "../common/clock";
 import { DB } from "../database/database.module";
 import { JOBS } from "../jobs/jobs.module";
+import { hasPaymentOrder } from "../payments/being-paid";
 
 export const SWEEP_HOLDS = "hold.sweep";
 
@@ -33,6 +34,7 @@ export class HoldExpiry implements OnApplicationBootstrap {
       .set({ status: "EXPIRED" })
       .where("status", "=", "HELD")
       .where("hold_expires_at", "<=", this.clock.now())
+      .where(({ not }) => not(hasPaymentOrder))
       .returning("id")
       .execute();
     if (expired.length > 0) this.logger.log(`Expired ${expired.length} unpaid holds`);
