@@ -12,6 +12,7 @@ import { canSeeVenue, MembershipService } from "../auth/membership.service";
 import type { Actor } from "../common/actor";
 import { CLOCK, type Clock } from "../common/clock";
 import { DB } from "../database/database.module";
+import { hasPaymentOrder } from "../payments/being-paid";
 import { quote } from "../pricing/pricing";
 import { packagePriceFor } from "../pricing/pricing.service";
 import { utcToLocal } from "../schedule/local-time";
@@ -51,11 +52,14 @@ function selectBookings(db: Kysely<Database>) {
     ]);
 }
 
+export const bookingReference = (number: string | number) =>
+  `BK-${String(number).padStart(5, "0")}`;
+
 function toBooking(row: BookingRow): Booking {
   const start = utcToLocal(row.startsAt, row.timezone);
   return {
     id: row.id,
-    reference: `BK-${String(row.number).padStart(5, "0")}`,
+    reference: bookingReference(row.number),
     courtId: row.courtId,
     venueId: row.venueId,
     date: start.slice(0, 10),
@@ -144,6 +148,7 @@ export class BookingsService {
           .where("court_id", "=", court.id)
           .where("status", "=", "HELD")
           .where("hold_expires_at", "<=", now)
+          .where(({ not }) => not(hasPaymentOrder))
           .where(sql<boolean>`during && tstzrange(${slot.startsAt}, ${slot.endsAt}, '[)')`)
           .execute();
         return trx

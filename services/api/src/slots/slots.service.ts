@@ -12,6 +12,7 @@ import { sql } from "kysely";
 import type { Actor } from "../common/actor";
 import { CLOCK, type Clock } from "../common/clock";
 import { DB } from "../database/database.module";
+import { hasPaymentOrder } from "../payments/being-paid";
 import { addDays } from "../pricing/pricing";
 import { loadPriceBook, packagePriceFor } from "../pricing/pricing.service";
 import { localToUtc, utcToLocal } from "../schedule/local-time";
@@ -159,7 +160,10 @@ export class SlotsService {
       .where((eb) =>
         eb.or([
           eb("status", "=", "CONFIRMED"),
-          eb.and([eb("status", "=", "HELD"), eb("hold_expires_at", ">", now)]),
+          eb.and([
+            eb("status", "=", "HELD"),
+            eb.or([eb("hold_expires_at", ">", now), hasPaymentOrder]),
+          ]),
         ]),
       )
       .execute();

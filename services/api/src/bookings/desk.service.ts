@@ -28,6 +28,7 @@ import { canSeeVenue, MembershipService } from "../auth/membership.service";
 import type { Actor } from "../common/actor";
 import { CLOCK, type Clock } from "../common/clock";
 import { DB } from "../database/database.module";
+import { hasPaymentOrder } from "../payments/being-paid";
 import { addDays, quote } from "../pricing/pricing";
 import { packagePriceFor } from "../pricing/pricing.service";
 import { localToUtc, utcToLocal } from "../schedule/local-time";
@@ -84,7 +85,11 @@ export function selectDesk(db: Kysely<Database>, venueId: string, now: Date) {
     .where("court.venue_id", "=", venueId)
     .where("booking.status", "!=", "EXPIRED")
     .where((eb) =>
-      eb.or([eb("booking.status", "!=", "HELD"), eb("booking.hold_expires_at", ">", now)]),
+      eb.or([
+        eb("booking.status", "!=", "HELD"),
+        eb("booking.hold_expires_at", ">", now),
+        hasPaymentOrder,
+      ]),
     );
 }
 
@@ -259,6 +264,7 @@ export class DeskService {
           .where("court_id", "=", court.id)
           .where("status", "=", "HELD")
           .where("hold_expires_at", "<=", now)
+          .where(({ not }) => not(hasPaymentOrder))
           .where(sql<boolean>`during && tstzrange(${slot.startsAt}, ${slot.endsAt}, '[)')`)
           .execute();
         return trx

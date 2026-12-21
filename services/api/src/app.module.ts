@@ -11,6 +11,7 @@ import { JobsModule } from "./jobs/jobs.module";
 import { LedgerModule } from "./ledger/ledger.module";
 import { MembersModule } from "./members/members.module";
 import { ObservabilityModule } from "./observability/observability.module";
+import { PaymentsModule } from "./payments/payments.module";
 import { PhotosModule } from "./photos/photos.module";
 import { PricingModule } from "./pricing/pricing.module";
 import { ScheduleModule } from "./schedule/schedule.module";
@@ -36,6 +37,7 @@ import { VenuesModule } from "./venues/venues.module";
     BookingsModule,
     EventsModule,
     LedgerModule,
+    PaymentsModule,
     VenuePageModule,
   ],
   controllers: [HealthController],

@@ -23,6 +23,8 @@ const R2_KEYS = [
   "R2_PUBLIC_URL",
 ] as const;
 
+const RAZORPAY_KEYS = ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET"] as const;
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -93,6 +95,17 @@ const envSchema = z
       }),
     ),
     PHONE_OTP_ENABLED: z.enum(["true", "false"]).optional(),
+    /** Razorpay API keys for online payment (RFC-002). Set both, or none to turn checkout off. */
+    RAZORPAY_KEY_ID: optional(
+      z
+        .string()
+        .regex(
+          /^rzp_(test|live)_[A-Za-z0-9]{10,32}$/,
+          "RAZORPAY_KEY_ID must be a key id like rzp_test_…",
+        ),
+    ),
+    RAZORPAY_KEY_SECRET: optional(z.string().min(16, "RAZORPAY_KEY_SECRET looks too short")),
+    PAYMENTS_LIVE: z.enum(["true", "false"]).default("false"),
   })
   .superRefine((env, ctx) => {
     const missing = R2_KEYS.filter((key) => env[key] === undefined);
@@ -101,6 +114,21 @@ const envSchema = z
         code: "custom",
         path: [missing[0]!],
         message: `Set all R2_* variables or none; missing ${missing.join(", ")}`,
+      });
+    }
+    const missingRazorpay = RAZORPAY_KEYS.filter((key) => env[key] === undefined);
+    if (missingRazorpay.length === 1) {
+      ctx.addIssue({
+        code: "custom",
+        path: [missingRazorpay[0]!],
+        message: "Set both RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET, or neither",
+      });
+    }
+    if (env.RAZORPAY_KEY_ID?.startsWith("rzp_live_") && env.PAYMENTS_LIVE !== "true") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["RAZORPAY_KEY_ID"],
+        message: "This is a live key, which takes real money; set PAYMENTS_LIVE=true to allow it",
       });
     }
   })
@@ -114,6 +142,9 @@ const envSchema = z
       R2_SECRET_ACCESS_KEY,
       R2_PUBLIC_BUCKET,
       R2_PUBLIC_URL,
+      RAZORPAY_KEY_ID,
+      RAZORPAY_KEY_SECRET,
+      PAYMENTS_LIVE,
       ...env
     }) => ({
       ...env,
@@ -123,6 +154,7 @@ const envSchema = z
         PHONE_OTP_ENABLED === undefined
           ? env.NODE_ENV !== "production"
           : PHONE_OTP_ENABLED === "true",
+      PAYMENTS_LIVE: PAYMENTS_LIVE === "true",
       R2:
         R2_ACCOUNT_ID &&
         R2_ACCESS_KEY_ID &&
@@ -135,6 +167,15 @@ const envSchema = z
               secretAccessKey: R2_SECRET_ACCESS_KEY,
               bucket: R2_PUBLIC_BUCKET,
               publicUrl: R2_PUBLIC_URL,
+            }
+          : null,
+      RAZORPAY:
+        RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET
+          ? {
+              account: "platform",
+              keyId: RAZORPAY_KEY_ID,
+              keySecret: RAZORPAY_KEY_SECRET,
+              testMode: RAZORPAY_KEY_ID.startsWith("rzp_test_"),
             }
           : null,
     }),

@@ -18,6 +18,8 @@ export interface LedgerPosting {
   sourceKey: string;
   venueId: string;
   bookingId?: string | null;
+  /** The payment row this entry records, for PAYMENT entries. */
+  paymentId?: string | null;
   occurredAt: Date;
   lines: readonly LedgerLine[];
 }
@@ -67,7 +69,7 @@ export class LedgerService {
   ): Promise<PostedEntry> {
     const original = await trx
       .selectFrom("ledger_entry")
-      .select(["kind", "venue_id", "booking_id"])
+      .select(["kind", "venue_id", "booking_id", "payment_id"])
       .where("id", "=", entryId)
       .executeTakeFirst();
     if (!original) throw new LedgerError(`Ledger entry ${entryId} doesn't exist`);
@@ -88,6 +90,7 @@ export class LedgerService {
         sourceKey: reversal.sourceKey,
         venueId: original.venue_id,
         bookingId: original.booking_id,
+        paymentId: original.payment_id,
         occurredAt: reversal.occurredAt,
         lines,
         reversesEntryId: entryId,
@@ -129,6 +132,7 @@ export class LedgerService {
         source_key: entry.sourceKey,
         venue_id: entry.venueId,
         booking_id: entry.bookingId ?? null,
+        payment_id: entry.paymentId ?? null,
         reverses_entry_id: entry.reversesEntryId,
         occurred_at: entry.occurredAt,
       })
@@ -153,7 +157,7 @@ export class LedgerService {
   private async matchExisting(trx: Kysely<Database>, entry: EntryToInsert): Promise<string> {
     const existing = await trx
       .selectFrom("ledger_entry")
-      .select(["id", "kind", "venue_id", "booking_id", "reverses_entry_id"])
+      .select(["id", "kind", "venue_id", "booking_id", "payment_id", "reverses_entry_id"])
       .where("source_key", "=", entry.sourceKey)
       .executeTakeFirstOrThrow();
     const stored = await trx
@@ -165,6 +169,7 @@ export class LedgerService {
       existing.kind === entry.kind &&
       existing.venue_id === entry.venueId &&
       existing.booking_id === (entry.bookingId ?? null) &&
+      existing.payment_id === (entry.paymentId ?? null) &&
       existing.reverses_entry_id === entry.reversesEntryId &&
       sameLines(stored, entry.lines);
     if (!same) {

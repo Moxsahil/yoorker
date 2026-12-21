@@ -40,6 +40,8 @@ Render and Vercel issue their own certificates, so their records must stay grey.
 | `SENTRY_DSN`             | Render → Environment                         | API error reporting         |
 | `R2_ACCESS_KEY_ID`       | Render → Environment                         | API photo uploads           |
 | `R2_SECRET_ACCESS_KEY`   | Render → Environment                         | API photo uploads           |
+| `RAZORPAY_KEY_ID`        | Render → Environment                         | API checkout (not secret)   |
+| `RAZORPAY_KEY_SECRET`    | Render → Environment                         | API checkout                |
 
 The database URL is the Supabase **Session pooler** (port 5432, user
 `postgres.<project-ref>`), never the Transaction pooler (6543) or the IPv6-only direct host.
@@ -50,7 +52,9 @@ Other Render variables: `NODE_ENV=production`, `NODE_VERSION=22`, `API_PORT=1000
 `CORS_ORIGINS=https://staging-app.yoorker.com,https://staging.yoorker.com`, `TRUST_PROXY_HOPS=1`, `LOG_LEVEL=info`,
 `SENTRY_ENVIRONMENT=staging`, `R2_ACCOUNT_ID=<Cloudflare account ID>`,
 `R2_PUBLIC_BUCKET=yoorker-staging-public`, `R2_PUBLIC_URL=https://staging-photos.yoorker.com`.
-`PHONE_OTP_ENABLED` is left unset, so phone OTP is off (ADR-0007).
+`PHONE_OTP_ENABLED` is left unset, so phone OTP is off (ADR-0007). The Razorpay keys are the
+account's **test mode** keys (`rzp_test_…`); `PAYMENTS_LIVE` stays unset, so the API refuses to
+start with a live key (RFC-002).
 
 Vercel (`yoorker-web`) → Settings → Environment Variables, type **Config** (not Secret: `NEXT_PUBLIC_*`
 values are sent to the browser), for Production and Preview:

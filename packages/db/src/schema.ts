@@ -102,6 +102,15 @@ export const LEDGER_ACCOUNTS = [
 ] as const;
 export type LedgerAccount = (typeof LEDGER_ACCOUNTS)[number];
 
+export const PAYMENT_PURPOSES = ["BOOKING", "SHARE"] as const;
+export type PaymentPurpose = (typeof PAYMENT_PURPOSES)[number];
+
+export const PAYMENT_STATES = ["AUTHORIZED", "CAPTURED", "FAILED"] as const;
+export type PaymentState = (typeof PAYMENT_STATES)[number];
+
+export const PAYMENT_OUTCOMES = ["CONFIRMED_BOOKING", "LATE", "DUPLICATE", "SHARE"] as const;
+export type PaymentOutcome = (typeof PAYMENT_OUTCOMES)[number];
+
 export const IDENTITY_PROVIDERS = ["GOOGLE"] as const;
 export type IdentityProvider = (typeof IDENTITY_PROVIDERS)[number];
 
@@ -349,6 +358,7 @@ export interface LedgerEntryTable {
   created_at: CreatedAt;
   /** The transaction that posted the entry. Lines can only be added inside it. */
   txid: ColumnType<string, never, never>;
+  payment_id: Nullable<string>;
 }
 
 export interface LedgerLineTable {
@@ -357,6 +367,34 @@ export interface LedgerLineTable {
   account: LedgerAccount;
   /** Positive is a debit, negative a credit. bigint, so it reads back as a string. */
   amount_paise: ColumnType<string, number, never>;
+}
+
+export interface PaymentOrderTable {
+  id: Generated<string>;
+  booking_id: string;
+  purpose: PaymentPurpose;
+  /** The Razorpay account that took the order, like "platform". */
+  account: string;
+  razorpay_order_id: string;
+  amount_paise: number;
+  created_at: CreatedAt;
+}
+
+export interface PaymentTable {
+  id: Generated<string>;
+  payment_order_id: string;
+  razorpay_payment_id: string;
+  state: PaymentState;
+  /** What the captured money did; set once, in the transaction that settles it. */
+  outcome: Nullable<PaymentOutcome>;
+  method: Nullable<string>;
+  amount_paise: number;
+  /** Razorpay's fee including GST, and the GST part of it. */
+  fee_paise: Nullable<number>;
+  tax_paise: Nullable<number>;
+  captured_at: Nullable<Date>;
+  created_at: CreatedAt;
+  updated_at: UpdatedAt;
 }
 
 export interface Database {
@@ -376,6 +414,8 @@ export interface Database {
   outbox: OutboxTable;
   ledger_entry: LedgerEntryTable;
   ledger_line: LedgerLineTable;
+  payment_order: PaymentOrderTable;
+  payment: PaymentTable;
   audit_log: AuditLogTable;
   otp_challenge: OtpChallengeTable;
   user_session: UserSessionTable;
