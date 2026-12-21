@@ -102,7 +102,7 @@ function BookTab() {
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {EVENING.map((s) => (
-          <SlotTile key={s.at} slot={s} onPress={() => go("book")} />
+          <SlotTile key={s.at} slot={s} onPress={() => go("checkout")} />
         ))}
       </View>
       <Btn

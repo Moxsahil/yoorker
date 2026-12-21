@@ -4,7 +4,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon } from "./icons";
 import { EditProfile, Help, PaymentMethods, Players, Refunds, Settings } from "./screens/account";
-import { Booked, Checkout, Slots, Split } from "./screens/book";
+import { Slots, Split } from "./screens/book";
+import {
+  PayBooked,
+  PayCard,
+  PayConfirming,
+  PayExpired,
+  PayFailed,
+  PayOptions,
+  PayReview,
+  PayWaiting,
+} from "./screens/checkout";
 import { Alerts, Filters, Offers, Saved, Search } from "./screens/find";
 import {
   BookingDetail,
@@ -16,7 +26,7 @@ import {
   Refund,
   VenueCancelled,
 } from "./screens/manage";
-import { BookSheet, Failed, LatePaid, NoTimes, Pending, PayWith, Reviews } from "./screens/pay";
+import { LatePaid, NoTimes, Reviews } from "./screens/pay";
 import { Area, Join, Level, Notify, Phone, Times } from "./screens/setup";
 import { Splash } from "./screens/splash";
 import { Code, Details, Location, SignIn, Sports } from "./screens/start";
@@ -47,13 +57,15 @@ export const SCREENS: Record<string, ComponentType> = {
   reviews: Reviews,
   slots: Slots,
   "no-times": NoTimes,
-  book: BookSheet,
-  checkout: Checkout,
-  pay: PayWith,
-  pending: Pending,
-  failed: Failed,
+  checkout: PayReview,
+  pay: PayOptions,
+  "pay-card": PayCard,
+  pending: PayWaiting,
+  confirming: PayConfirming,
+  failed: PayFailed,
+  "pay-expired": PayExpired,
   "late-paid": LatePaid,
-  booked: Booked,
+  booked: PayBooked,
   split: Split,
   booking: BookingDetail,
   past: PastBooking,
@@ -75,7 +87,7 @@ export const SCREENS: Record<string, ComponentType> = {
   "server-error": ServerError,
 };
 
-export const SHEETS = ["book", "filters", "pay", "join"];
+export const SHEETS = ["filters", "join", "pay-card", "failed"];
 
 const GROUPS: { title: string; items: [string, string, Record<string, string>?][] }[] = [
   {
@@ -112,15 +124,17 @@ const GROUPS: { title: string; items: [string, string, Record<string, string>?][
       ["venue", "Venue · Rules", { tab: "rules" }],
       ["venue", "Venue · Location", { tab: "location" }],
       ["reviews", "Reviews"],
-      ["book", "Tap a slot, confirm (sheet)"],
       ["slots", "Pick a slot"],
       ["no-times", "No times left today"],
-      ["checkout", "Review and pay"],
-      ["pay", "Pay with (sheet)"],
-      ["pending", "Waiting for payment"],
-      ["failed", "Payment failed"],
+      ["checkout", "Review booking"],
+      ["pay", "Choose how to pay"],
+      ["pay-card", "Pay by card (sheet)"],
+      ["pending", "Finish in your UPI app"],
+      ["confirming", "Payment received, confirming"],
+      ["failed", "Payment failed (sheet)"],
+      ["pay-expired", "Your 5 minutes ran out"],
       ["late-paid", "Payment came in late"],
-      ["booked", "Booked, with ticket"],
+      ["booked", "You're booked, with ticket"],
     ],
   },
   {
