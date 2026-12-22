@@ -28,11 +28,19 @@ export class AuthGuard implements CanActivate {
     if (isPublic) return true;
 
     const req = ctx.switchToHttp().getRequest<Request>();
-    const token: unknown = req.cookies?.[SESSION_COOKIE];
-    const auth = typeof token === "string" ? await this.sessions.resolve(token) : null;
+    const token = sessionToken(req);
+    const auth = token ? await this.sessions.resolve(token) : null;
     if (!auth) throw new UnauthorizedException("Sign in required");
 
     req.auth = auth;
     return true;
   }
+}
+
+/** A bad Authorization header never falls back to the cookie. */
+function sessionToken(req: Request): string | null {
+  const header = req.headers.authorization;
+  if (header !== undefined) return /^Bearer ([A-Za-z0-9_-]+)$/i.exec(header)?.[1] ?? null;
+  const cookie: unknown = req.cookies?.[SESSION_COOKIE];
+  return typeof cookie === "string" ? cookie : null;
 }

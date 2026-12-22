@@ -27,6 +27,7 @@ import { AuditService } from "../audit/audit.service";
 import { canSeeVenue, MembershipService } from "../auth/membership.service";
 import type { Actor } from "../common/actor";
 import { CLOCK, type Clock } from "../common/clock";
+import { decodeCursor, encodeCursor } from "../common/cursor";
 import { DB } from "../database/database.module";
 import { hasPaymentOrder } from "../payments/being-paid";
 import { addDays, quote } from "../pricing/pricing";
@@ -151,17 +152,6 @@ const clock12 = (iso: Date, timezone: string) => {
   const h = Number(time.slice(0, 2));
   return `${h % 12 || 12}:${time.slice(3, 5)} ${h < 12 ? "AM" : "PM"}`;
 };
-
-const encodeCursor = (startsAt: Date, id: string) =>
-  Buffer.from(`${startsAt.toISOString()}|${id}`).toString("base64url");
-
-function decodeCursor(cursor: string): { startsAt: string; id: string } {
-  const [startsAt, id] = Buffer.from(cursor, "base64url").toString().split("|");
-  if (!startsAt || !id || Number.isNaN(Date.parse(startsAt)) || !/^[0-9a-f-]{36}$/.test(id)) {
-    throw new BadRequestException("That page link has expired. Search again.");
-  }
-  return { startsAt, id };
-}
 
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, (c) => `\\${c}`);
 

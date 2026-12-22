@@ -70,3 +70,10 @@ export const meResponseSchema = z.object({
   ),
 });
 export type MeResponse = z.infer<typeof meResponseSchema>;
+
+export const appSessionSchema = z.object({
+  token: z.string(),
+  expiresAt: z.iso.datetime(),
+  me: meResponseSchema,
+});
+export type AppSession = z.infer<typeof appSessionSchema>;

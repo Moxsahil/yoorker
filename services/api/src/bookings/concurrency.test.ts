@@ -124,7 +124,8 @@ beforeEach(() => {
   t.clock.set(MONDAY_6AM);
 });
 
-describe("100 players at once (TURF-304)", () => {
+// 100 requests at once against one Postgres take 10–30 s on a busy laptop.
+describe("100 players at once (TURF-304)", { timeout: 120_000 }, () => {
   it("gives a slot to exactly one of 100 players; the other 99 hear it was just taken", async () => {
     const replies = await Promise.all(players.map((p) => hold(p.cookie, "2026-12-14", "18:00")));
     expect(count(replies, 201)).toBe(1);

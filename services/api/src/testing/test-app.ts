@@ -1,7 +1,7 @@
 import type { Type } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Test } from "@nestjs/testing";
-import { meResponseSchema, type MeResponse } from "@yoorker/contracts";
+import { appSessionSchema, meResponseSchema, type MeResponse } from "@yoorker/contracts";
 import { startTestDatabase, type TestDatabase } from "@yoorker/db/testing";
 import request from "supertest";
 import { configureApp } from "../app-setup";
@@ -105,6 +105,7 @@ export interface TestApp {
   db: TestDatabase["db"];
   http: () => ReturnType<typeof request>;
   google: FakeGoogleVerifier;
+  otp: CapturingOtpSender;
   errors: CapturingErrorReporter;
   photos: FakePhotoStorage;
   razorpay: FakeRazorpay;
@@ -113,6 +114,9 @@ export interface TestApp {
   signInWithGoogle(
     profile: Partial<GoogleProfile> & { subject: string },
   ): Promise<{ userId: string; cookie: string; me: MeResponse }>;
+  signInToApp(
+    profile: Partial<GoogleProfile> & { subject: string },
+  ): Promise<{ userId: string; token: string }>;
   close(): Promise<void>;
 }
 
@@ -164,6 +168,7 @@ export async function createTestApp(
     db: t.db,
     http,
     google,
+    otp: sender,
     errors,
     photos,
     razorpay,
@@ -188,6 +193,17 @@ export async function createTestApp(
       const setCookie = ([] as string[]).concat(res.headers["set-cookie"] ?? [])[0]!;
       const me = meResponseSchema.parse(res.body);
       return { userId: me.user.id, cookie: setCookie.split(";")[0]!, me };
+    },
+    async signInToApp(profile) {
+      const idToken = google.issue({
+        email: `${profile.subject}@example.com`,
+        emailVerified: true,
+        name: "Test Player",
+        ...profile,
+      });
+      const res = await http().post("/auth/app/google").send({ idToken }).expect(200);
+      const session = appSessionSchema.parse(res.body);
+      return { userId: session.me.user.id, token: session.token };
     },
     async close() {
       await app.close();

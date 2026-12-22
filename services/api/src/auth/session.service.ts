@@ -24,7 +24,7 @@ export function sessionCookieOptions(env: Env): CookieOptions {
 export class SessionService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  /** Starts a session and returns the token for the cookie. Only its hash is stored. */
+  /** Starts a session and returns its token, for the cookie or the app. Only its hash is stored. */
   async create(userId: string, meta: { userAgent?: string; ip: string | null }) {
     const token = newSessionToken();
     const row = await this.db
@@ -36,9 +36,9 @@ export class SessionService {
         ip: meta.ip,
         expires_at: sql<Date>`now() + make_interval(days => ${SESSION_TTL_DAYS})`,
       })
-      .returning("id")
+      .returning(["id", "expires_at"])
       .executeTakeFirstOrThrow();
-    return { token, sessionId: row.id };
+    return { token, sessionId: row.id, expiresAt: row.expires_at };
   }
 
   async resolve(token: string): Promise<AuthContext | null> {

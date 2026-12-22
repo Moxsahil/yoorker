@@ -81,9 +81,10 @@ Added with discovery (Sprint 9):
 ### API
 
 ```
-GET  /discover/venues?lat=&lng=&radiusKm=10&sport=FOOTBALL&date=&limit=20&cursor=
-     → { area: { radiusKm, expanded }, venues: [{ slug, name, locality, city, distanceKm,
-         sports, courts, priceFromPaise, nextFree: ["18:00", "19:00"], photo }], nextCursor }
+GET  /discover/venues?lat=&lng=&radiusKm=&sport=FOOTBALL&date=&limit=20&cursor=
+     → { area: { radiusKm, expanded }, venues: [{ id, slug, name, locality, city, location,
+         distanceMeters, sports, courts, fromPricePerHourPaise, photo,
+         nextFree: ["18:00", "19:00"] }], nextCursor }
 GET  /cities
 GET  /venues/:slug
 GET  /venues/:slug/slots?date=        (+ SSE for live updates)
@@ -91,6 +92,10 @@ POST /cities/:slug/waitlist
 ```
 
 All are public, rate-limited per IP, with a maximum radius of 50 km and at most 50 results.
+
+`GET /discover/venues` shipped early for the mobile app (December 2026) without `date`,
+`nextFree`, the rate limit or the cache; those come with TURF-701. Without `radiusKm` it widens
+5 → 10 → 25 km; the cursor keeps the radius the first page settled on.
 
 ### Query (two phases)
 
