@@ -1,12 +1,30 @@
+import type { Booking, VenuePage } from "@yoorker/contracts";
 import { Image } from "expo-image";
-import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, Share, Text, View } from "react-native";
+import { router, useLocalSearchParams, useNavigation } from "expo-router";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ActivityIndicator, Alert, Pressable, Share, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PHOTOS } from "@/data/images";
 
-import { rupees } from "../data";
+import { messageOf } from "../api/client";
+import { useBooking, useHold, useLeaveHold, useVenuePage } from "../api/queries";
+import { rupees, sportImg } from "../data";
+import {
+  clock,
+  countdown,
+  courtLabel,
+  courtLine,
+  duration,
+  longDate,
+  paiseToRupees,
+  shortDate,
+  sportId,
+  sportName,
+  timeRange,
+  type Sport,
+} from "../format";
+import { useNow } from "../now";
 import { Icon, type IconName } from "../icons";
 import { KeyValue, Sheet, StateIcon, Timeline } from "../kit";
 import { face, radius, size, type, useTheme } from "../theme";
@@ -142,7 +160,7 @@ function PayBar({
   onPay,
 }: {
   app: UpiApp;
-  amount: number;
+  amount: string;
   onChange: () => void;
   onPay: () => void;
 }) {
@@ -187,15 +205,30 @@ function PayBar({
           </Txt>
         </View>
       </Pressable>
-      <Btn label={`Pay ${rupees(amount)}`} onPress={onPay} style={{ minWidth: 172 }} />
+      <Btn label={`Pay ${amount}`} onPress={onPay} style={{ minWidth: 172 }} />
     </View>
   );
 }
 
-export function PayReview() {
+type ReviewModel = {
+  venue: string;
+  area: string;
+  photo: number | string | null;
+  art: number | null;
+  dateLine: string;
+  timeLine: string;
+  courtLine: string;
+  billLine: string;
+  amount: string;
+  timer: string;
+  rules: () => void;
+  change: () => void;
+  pay: () => void;
+};
+
+function ReviewView({ model }: { model: ReviewModel }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const time = useCountdown(HOLD);
   return (
     <Screen>
       <View style={{ paddingTop: insets.top }}>
@@ -217,7 +250,7 @@ export function PayReview() {
           <Icon name="timer" size={20} color={t.c.warning} />
           <View style={{ flex: 1 }}>
             <Txt v="label" style={{ fontSize: 14 }}>
-              Pitch A is held for you
+              Your slot is held
             </Txt>
             <Txt v="caption" c="ink2">
               Pay before the timer runs out
@@ -231,41 +264,62 @@ export function PayReview() {
               fontVariant: ["tabular-nums"],
             }}
           >
-            {time}
+            {model.timer}
           </Text>
         </View>
 
         <Group style={{ marginTop: 16, padding: 16, gap: 14 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-            <Image
-              source={PHOTOS.kbt[0]}
-              style={{ width: 56, height: 56, borderRadius: radius.md }}
-              contentFit="cover"
-            />
+            {model.photo !== null ? (
+              <Image
+                source={typeof model.photo === "string" ? { uri: model.photo } : model.photo}
+                style={{ width: 56, height: 56, borderRadius: radius.md }}
+                contentFit="cover"
+              />
+            ) : (
+              <View
+                style={{
+                  width: 56,
+                  height: 56,
+                  borderRadius: radius.md,
+                  backgroundColor: t.c.fill,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                {model.art !== null && (
+                  <Image
+                    source={model.art}
+                    style={{ width: 32, height: 32 }}
+                    contentFit="contain"
+                  />
+                )}
+              </View>
+            )}
             <View style={{ flex: 1 }}>
-              <Txt v="title3">Kickback Turf</Txt>
+              <Txt v="title3">{model.venue}</Txt>
               <Txt v="caption" c="ink2">
-                Sector 52 · 2.4 km away
+                {model.area}
               </Txt>
             </View>
           </View>
           <View style={{ height: 1, backgroundColor: t.c.line }} />
           <View style={{ gap: 10 }}>
-            <Fact icon="calendar">Thursday, 18 December</Fact>
-            <Fact icon="clock">6:00 – 7:00 PM · 1 hour</Fact>
-            <Fact icon="ball">Pitch A · 5-a-side football</Fact>
+            <Fact icon="calendar">{model.dateLine}</Fact>
+            <Fact icon="clock">{model.timeLine}</Fact>
+            <Fact icon="ball">{model.courtLine}</Fact>
           </View>
         </Group>
 
         <View style={{ marginTop: 24 }}>
           <GroupLabel>Bill</GroupLabel>
           <Group style={{ padding: 16, gap: 10 }}>
-            <KeyValue k="Pitch A · 6:00 PM, 1 hour" v={rupees(AMOUNT)} />
+            <KeyValue k={model.billLine} v={model.amount} />
             <View style={{ height: 1, backgroundColor: t.c.line, marginVertical: 2 }} />
             <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
               <Txt v="label">To pay</Txt>
               <Txt v="title3" num style={{ fontFamily: face(700) }}>
-                {rupees(AMOUNT)}
+                {model.amount}
               </Txt>
             </View>
           </Group>
@@ -277,21 +331,155 @@ export function PayReview() {
               first
               icon="receipt"
               title="Cancellation and refunds"
-              sub="Kickback Turf's rules"
+              sub={`${model.venue}'s rules`}
               chevron
-              onPress={() => go("venue", { tab: "rules" })}
+              onPress={model.rules}
             />
           </Group>
         </View>
       </ScrollView>
-      <PayBar
-        app={UPI_APPS[0]}
-        amount={AMOUNT}
-        onChange={() => go("pay")}
-        onPay={() => go("pending")}
-      />
+      <PayBar app={UPI_APPS[0]} amount={model.amount} onChange={model.change} onPay={model.pay} />
     </Screen>
   );
+}
+
+function SampleReview() {
+  const time = useCountdown(HOLD);
+  return (
+    <ReviewView
+      model={{
+        venue: "Kickback Turf",
+        area: "Sector 52 · 2.4 km away",
+        photo: PHOTOS.kbt[0],
+        art: null,
+        dateLine: "Thursday, 18 December",
+        timeLine: "6:00 – 7:00 PM · 1 hour",
+        courtLine: "Pitch A · 5-a-side football",
+        billLine: "Slot price · 1 hour",
+        amount: rupees(AMOUNT),
+        timer: time,
+        rules: () => go("venue", { tab: "rules" }),
+        change: () => go("pay"),
+        pay: () => go("pending"),
+      }}
+    />
+  );
+}
+
+const PAYMENTS_NEXT = () =>
+  Alert.alert(
+    "Paying in the app comes next",
+    "This slot stays held for you until the timer runs out. Nothing is charged.",
+  );
+
+function LiveReview({
+  booking,
+  venue,
+  fresh,
+}: {
+  booking: Booking;
+  venue: VenuePage;
+  fresh: boolean;
+}) {
+  const navigation = useNavigation();
+  const leave = useLeaveHold();
+  const now = useNow(1000);
+  const left = booking.holdExpiresAt ? Date.parse(booking.holdExpiresAt) - now : 0;
+  const court = venue.courts.find((c) => c.id === booking.courtId);
+  const sport = booking.sport as Sport;
+  const ended = useRef(false);
+
+  useEffect(() => {
+    if (!fresh) return;
+    const stop = navigation.addListener("removed", () => {
+      if (!ended.current) leave(booking.id);
+    });
+    return () => queueMicrotask(stop);
+  }, [navigation, fresh, booking.id, leave]);
+
+  useEffect(() => {
+    if (booking.status === "CONFIRMED") {
+      ended.current = true;
+      swap("booking", { id: booking.id, slug: venue.slug });
+    } else if (booking.status !== "HELD" || left <= 0) {
+      ended.current = true;
+      swap("pay-expired", {
+        slug: venue.slug,
+        courtId: booking.courtId,
+        date: booking.date,
+        startsAt: booking.startsAt,
+        start: booking.start,
+        end: booking.end,
+        minutes: String(booking.minutes),
+        sport: booking.sport,
+      });
+    }
+  }, [booking, venue.slug, left]);
+
+  return (
+    <ReviewView
+      model={{
+        venue: venue.name,
+        area: [venue.locality, venue.city.name].filter(Boolean).join(", "),
+        photo: venue.photos[0] ?? null,
+        art: sportImg(sportId(sport)),
+        dateLine: longDate(booking.date),
+        timeLine: `${timeRange(booking.start, booking.end)} · ${duration(booking.minutes)}`,
+        courtLine: court ? courtLine(court.name, sport) : sportName(sport),
+        billLine: `Slot price · ${duration(booking.minutes)}`,
+        amount: paiseToRupees(booking.pricePaise),
+        timer: countdown(left),
+        rules: () => go("venue", { slug: venue.slug, tab: "rules" }),
+        change: PAYMENTS_NEXT,
+        pay: PAYMENTS_NEXT,
+      }}
+    />
+  );
+}
+
+function Loading({ title, error, retry }: { title: string; error: unknown; retry: () => void }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <Screen>
+      <View style={{ paddingTop: insets.top }}>
+        <NavBar title={title} />
+      </View>
+      {error ? (
+        <View style={{ paddingHorizontal: 24, paddingTop: 24, gap: 12 }}>
+          <Txt c="danger">{messageOf(error)}</Txt>
+          <Btn
+            label="Try again"
+            icon="retry"
+            size="md"
+            style={{ alignSelf: "flex-start" }}
+            onPress={retry}
+          />
+        </View>
+      ) : (
+        <ActivityIndicator style={{ marginTop: 48 }} />
+      )}
+    </Screen>
+  );
+}
+
+export function PayReview() {
+  const params = useLocalSearchParams<{ id?: string; slug?: string; fresh?: string }>();
+  const booking = useBooking(params.id);
+  const venue = useVenuePage(params.slug);
+  if (!params.id || !params.slug) return <SampleReview />;
+  if (!booking.data || !venue.data) {
+    return (
+      <Loading
+        title="Review booking"
+        error={booking.error ?? venue.error}
+        retry={() => {
+          void booking.refetch();
+          void venue.refetch();
+        }}
+      />
+    );
+  }
+  return <LiveReview booking={booking.data} venue={venue.data} fresh={params.fresh === "1"} />;
 }
 
 export function PayOptions() {
@@ -638,7 +826,23 @@ export function PayFailed() {
   );
 }
 
-export function PayExpired() {
+function ExpiredView({
+  slot,
+  sub,
+  photo,
+  free,
+  again,
+  againLabel,
+  other,
+}: {
+  slot: string;
+  sub: string;
+  photo: ReactNode;
+  free: boolean;
+  again: () => void;
+  againLabel: string;
+  other: () => void;
+}) {
   const insets = useSafeAreaInsets();
   return (
     <Screen>
@@ -655,34 +859,118 @@ export function PayExpired() {
             Your 5 minutes ran out
           </Txt>
           <Txt c="ink2" center style={{ marginTop: 8 }}>
-            Nothing was charged, and Pitch A at 6:00 PM is open to everyone again.
+            Nothing was charged, and {slot} is open to everyone again.
           </Txt>
         </View>
         <Group style={{ marginTop: 28 }}>
           <Row
             first
-            lead={
-              <Image
-                source={PHOTOS.kbt[0]}
-                style={{ width: 44, height: 44, borderRadius: radius.sm }}
-                contentFit="cover"
-              />
-            }
-            title="Pitch A · 6:00 – 7:00 PM"
-            sub="Kickback Turf · Thu 18 Dec"
-            right={<Badge tone="success" label="Still free" />}
+            lead={photo}
+            title={slot}
+            sub={sub}
+            right={free ? <Badge tone="success" label="Still free" /> : undefined}
           />
         </Group>
       </ScrollView>
       <BookingBar
         stacked
-        cta="Hold 6:00 PM again"
+        cta={againLabel}
         icon="timer"
-        onPress={() => swap("checkout")}
-        secondary={{ label: "Pick another time", onPress: () => swap("slots") }}
+        onPress={again}
+        secondary={{ label: "Pick another time", onPress: other }}
       />
     </Screen>
   );
+}
+
+const newKey = () => `app-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+function LiveExpired({
+  venue,
+  params,
+}: {
+  venue: VenuePage;
+  params: Record<string, string | undefined>;
+}) {
+  const hold = useHold();
+  const key = useRef(newKey());
+  const court = venue.courts.find((c) => c.id === params.courtId);
+  const start = params.start ?? "00:00";
+  const slot = `${court ? courtLabel(court.name) : "This court"} at ${clock(start)}`;
+  const again = () => {
+    if (!params.courtId || !params.date || !params.startsAt || hold.isPending) return;
+    hold.mutate(
+      {
+        courtId: params.courtId,
+        date: params.date,
+        startsAt: params.startsAt,
+        minutes: Number(params.minutes),
+        sport: params.sport as Sport | undefined,
+        idempotencyKey: key.current,
+      },
+      {
+        onSuccess: (b) => swap("checkout", { id: b.id, slug: venue.slug, fresh: "1" }),
+        onError: (e) => Alert.alert("Couldn't hold it again", messageOf(e)),
+      },
+    );
+  };
+  const photo = venue.photos[0];
+  return (
+    <ExpiredView
+      slot={slot}
+      sub={`${venue.name} · ${params.date ? shortDate(params.date) : ""}`}
+      photo={
+        photo ? (
+          <Image
+            source={{ uri: photo }}
+            style={{ width: 44, height: 44, borderRadius: radius.sm }}
+            contentFit="cover"
+          />
+        ) : (
+          <IconTile icon="ball" />
+        )
+      }
+      free={false}
+      again={again}
+      againLabel={hold.isPending ? "Holding…" : `Hold ${clock(start)} again`}
+      other={() =>
+        swap("slots", {
+          slug: venue.slug,
+          ...(params.date && { date: params.date }),
+          ...(params.sport && { sport: params.sport }),
+          ...(params.minutes && { minutes: params.minutes }),
+        })
+      }
+    />
+  );
+}
+
+export function PayExpired() {
+  const params = useLocalSearchParams<Record<string, string | undefined>>();
+  const venue = useVenuePage(params.slug);
+  if (!params.slug) {
+    return (
+      <ExpiredView
+        slot="Pitch A at 6:00 PM"
+        sub="Kickback Turf · Thu 18 Dec"
+        photo={
+          <Image
+            source={PHOTOS.kbt[0]}
+            style={{ width: 44, height: 44, borderRadius: radius.sm }}
+            contentFit="cover"
+          />
+        }
+        free
+        again={() => swap("checkout")}
+        againLabel="Hold 6:00 PM again"
+        other={() => swap("slots")}
+      />
+    );
+  }
+  if (!venue.data) {
+    return <Loading title="" error={venue.error} retry={() => void venue.refetch()} />;
+  }
+  return <LiveExpired venue={venue.data} params={params} />;
 }
 
 function Quick({ icon, label, onPress }: { icon: IconName; label: string; onPress?: () => void }) {

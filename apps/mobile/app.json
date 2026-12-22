@@ -34,6 +34,12 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 88
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Yoorker uses your location to show turfs and courts near you, nearest first."
+        }
       ]
     ],
     "experiments": {

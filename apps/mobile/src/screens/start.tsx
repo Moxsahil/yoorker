@@ -1,12 +1,18 @@
+import { appSessionSchema, otpRequestResponseSchema } from "@yoorker/contracts";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { Linking, Platform, Pressable, Text, View, useWindowDimensions } from "react-native";
+import { Alert, Linking, Pressable, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { api, messageOf } from "@/api/client";
+import { googleIdToken } from "@/api/google";
+import { useSession } from "@/api/session";
 import { LOGIN_HERO } from "@/data/images";
 import type { SportId } from "@/data";
+import { phoneLabel } from "@/format";
+import { useHere, type LocationStatus } from "@/location";
 
 import { Wordmark } from "../brand";
 import { AREAS, SPORTS, sportImg } from "../data";
@@ -34,11 +40,36 @@ import {
   go,
 } from "../ui";
 
+export function afterSignIn(location: LocationStatus) {
+  if (location === "on") router.replace("/home");
+  else router.replace({ pathname: "/[screen]", params: { screen: "location", from: "signin" } });
+}
+
 export function SignIn() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const session = useSession();
+  const here = useHere();
+  const [busy, setBusy] = useState(false);
   const art = Math.min(470, height * 0.52);
+  const withGoogle = async () => {
+    setBusy(true);
+    try {
+      const idToken = await googleIdToken();
+      if (!idToken) return;
+      const signed = await api("/auth/app/google", appSessionSchema, {
+        method: "POST",
+        body: { idToken },
+      });
+      session.start(signed);
+      afterSignIn(here.status);
+    } catch (error) {
+      Alert.alert("Couldn't sign in", error instanceof Error ? error.message : messageOf(error));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <Screen lightStatus>
       <View style={{ height: art }}>
@@ -90,29 +121,23 @@ export function SignIn() {
         </Txt>
         <View style={{ flex: 1 }} />
         <View style={{ gap: 10 }}>
-          {Platform.OS === "ios" && (
+          <Btn
+            label={busy ? "Signing in…" : "Continue with Google"}
+            icon="google"
+            kind="ink"
+            block
+            disabled={busy}
+            onPress={withGoogle}
+          />
+          {__DEV__ && (
             <Btn
-              label="Continue with Apple"
-              icon="apple"
-              kind="ink"
+              label="Test sign-in with a phone code"
+              icon="phone"
+              kind="secondary"
               block
-              onPress={() => go("sports")}
+              onPress={() => go("phone", { purpose: "signin" })}
             />
           )}
-          <Btn
-            label="Continue with Google"
-            icon="google"
-            kind={Platform.OS === "ios" ? "secondary" : "ink"}
-            block
-            onPress={() => go("sports")}
-          />
-          <Btn
-            label="Continue with email"
-            icon="mail"
-            kind="secondary"
-            block
-            onPress={() => go("code")}
-          />
         </View>
         <Txt v="caption" c="ink2" center style={{ marginTop: 16 }}>
           By continuing you agree to our{" "}
@@ -127,16 +152,52 @@ export function SignIn() {
 export function Code() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ challengeId?: string; phone?: string }>();
+  const session = useSession();
+  const here = useHere();
+  const [challengeId, setChallengeId] = useState(params.challengeId);
   const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const [left, setLeft] = useState(24);
+  const phone = params.phone && challengeId ? params.phone : null;
   useEffect(() => {
     if (left <= 0) return;
     const id = setTimeout(() => setLeft((n) => n - 1), 1000);
     return () => clearTimeout(id);
   }, [left]);
+  const verify = async (value: string) => {
+    try {
+      const signed = await api("/auth/app/otp/verify", appSessionSchema, {
+        method: "POST",
+        body: { challengeId, code: value },
+      });
+      session.start(signed);
+      afterSignIn(here.status);
+    } catch (e) {
+      setError(messageOf(e));
+      setCode("");
+    }
+  };
+  const resend = async () => {
+    setLeft(30);
+    if (!phone) return;
+    try {
+      const asked = await api("/auth/otp/request", otpRequestResponseSchema, {
+        method: "POST",
+        body: { phone },
+      });
+      setChallengeId(asked.challengeId);
+      setError(null);
+    } catch (e) {
+      setError(messageOf(e));
+    }
+  };
   const onChange = (s: string) => {
     setCode(s);
-    if (s.length === 6) setTimeout(() => go("sports"), 250);
+    setError(null);
+    if (s.length < 6) return;
+    if (phone) void verify(s);
+    else setTimeout(() => go("sports"), 250);
   };
   return (
     <Screen>
@@ -146,21 +207,34 @@ export function Code() {
         </View>
       </View>
       <View style={{ paddingHorizontal: 20, marginTop: 12 }}>
-        <Txt v="title1">Check your email</Txt>
-        <Txt c="ink2" style={{ marginTop: 8 }}>
-          Enter the 6-digit code we sent to{" "}
-          <Text style={{ fontFamily: face(600), color: t.c.ink }}>arjun@gmail.com</Text>.{" "}
-          <Text style={{ fontFamily: face(600), color: t.c.brand }} onPress={back}>
-            Change
-          </Text>
-        </Txt>
+        <Txt v="title1">{phone ? "Enter the code" : "Check your email"}</Txt>
+        {phone ? (
+          <Txt c="ink2" style={{ marginTop: 8 }}>
+            Enter the 6-digit code for{" "}
+            <Text style={{ fontFamily: face(600), color: t.c.ink }}>{phoneLabel(phone)}</Text>. A
+            test API prints it in its log instead of sending a text.
+          </Txt>
+        ) : (
+          <Txt c="ink2" style={{ marginTop: 8 }}>
+            Enter the 6-digit code we sent to{" "}
+            <Text style={{ fontFamily: face(600), color: t.c.ink }}>arjun@gmail.com</Text>.{" "}
+            <Text style={{ fontFamily: face(600), color: t.c.brand }} onPress={back}>
+              Change
+            </Text>
+          </Txt>
+        )}
         <View style={{ marginTop: 28 }}>
           <Otp value={code} onChange={onChange} />
         </View>
+        {error && (
+          <Txt v="callout" c="danger" style={{ marginTop: 12 }}>
+            {error}
+          </Txt>
+        )}
         <View style={{ marginTop: 14, flexDirection: "row", alignItems: "center" }}>
           {left > 0 ? (
             <Txt v="caption" c="ink2">
-              Didn&apos;t get it? Check spam, or resend in{" "}
+              Didn&apos;t get it? {phone ? "Check the API log" : "Check spam"}, or resend in{" "}
               <Text
                 style={{ fontFamily: face(600), color: t.c.ink, fontVariant: ["tabular-nums"] }}
               >
@@ -168,23 +242,25 @@ export function Code() {
               </Text>
             </Txt>
           ) : (
-            <Btn label="Resend code" kind="ghost" size="sm" onPress={() => setLeft(30)} />
+            <Btn label="Resend code" kind="ghost" size="sm" onPress={() => void resend()} />
           )}
         </View>
-        <Btn
-          label="Open Gmail"
-          icon="mail"
-          kind="secondary"
-          size="md"
-          style={{ marginTop: 22 }}
-          onPress={() => Linking.openURL("googlegmail://").catch(() => undefined)}
-        />
+        {!phone && (
+          <Btn
+            label="Open Gmail"
+            icon="mail"
+            kind="secondary"
+            size="md"
+            style={{ marginTop: 22 }}
+            onPress={() => Linking.openURL("googlegmail://").catch(() => undefined)}
+          />
+        )}
       </View>
     </Screen>
   );
 }
 
-export function OnboardTop({ at, of = 6, skip }: { at: number; of?: number; skip?: () => void }) {
+export function OnboardTop({ at, of = 6, skip }: { at?: number; of?: number; skip?: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   return (
@@ -198,7 +274,7 @@ export function OnboardTop({ at, of = 6, skip }: { at: number; of?: number; skip
       }}
     >
       <BackBtn />
-      <Steps at={at} of={of} />
+      {at === undefined ? <View style={{ flex: 1 }} /> : <Steps at={at} of={of} />}
       {skip ? (
         <Pressable onPress={skip} hitSlop={10}>
           <Text style={[type.label, { color: t.c.ink2 }]}>Skip</Text>
@@ -296,11 +372,19 @@ export function Sports() {
 
 export function Location() {
   const t = useTheme();
+  const { from } = useLocalSearchParams<{ from?: string }>();
+  const here = useHere();
   const [manual, setManual] = useState(false);
   const [area, setArea] = useState<string | null>(null);
+  const live = from === "signin";
+  const home = () => router.replace("/home");
+  const allow = async () => {
+    await here.ask();
+    home();
+  };
   return (
     <Screen>
-      <OnboardTop at={4} skip={() => go("details")} />
+      {live ? <OnboardTop skip={home} /> : <OnboardTop at={4} skip={() => go("details")} />}
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 14, paddingBottom: 200 }}
       >
@@ -348,17 +432,27 @@ export function Location() {
           </View>
         )}
       </ScrollView>
-      <BookingBar
-        stacked
-        cta={manual ? (area ? `Use ${area}` : "Pick an area") : "Use my location"}
-        icon={manual ? undefined : "locate"}
-        onPress={() => (manual ? area && go("details") : go("details"))}
-        secondary={
-          manual
-            ? { label: "Use my location instead", onPress: () => setManual(false) }
-            : { label: "Choose an area instead", onPress: () => setManual(true) }
-        }
-      />
+      {live ? (
+        <BookingBar
+          stacked
+          cta={here.status === "blocked" ? "Turn on in Settings" : "Use my location"}
+          icon="locate"
+          onPress={() => void allow()}
+          secondary={{ label: "Not now", onPress: home }}
+        />
+      ) : (
+        <BookingBar
+          stacked
+          cta={manual ? (area ? `Use ${area}` : "Pick an area") : "Use my location"}
+          icon={manual ? undefined : "locate"}
+          onPress={() => (manual ? area && go("details") : go("details"))}
+          secondary={
+            manual
+              ? { label: "Use my location instead", onPress: () => setManual(false) }
+              : { label: "Choose an area instead", onPress: () => setManual(true) }
+          }
+        />
+      )}
     </Screen>
   );
 }

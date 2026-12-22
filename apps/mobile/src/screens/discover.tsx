@@ -1,17 +1,48 @@
-import { Image } from "expo-image";
+import type { DiscoverVenue, MyBooking } from "@yoorker/contracts";
+import { Image, type ImageStyle } from "expo-image";
 import { useRef, useState, type ComponentRef } from "react";
-import { Pressable, Text, View, useWindowDimensions } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  Text,
+  View,
+  useWindowDimensions,
+  type StyleProp,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import type { SportId, VenueId } from "@/data";
+import type { VenueId } from "@/data";
 
-import { HERE, PLACES, SPORTS, rupees, sportImg, type Place } from "../data";
-import { Icon } from "../icons";
+import { messageOf } from "../api/client";
+import { useMyBookings, useNearby } from "../api/queries";
+import { useSession } from "../api/session";
+import { PLACES, rupees, sportImg, type Place } from "../data";
+import {
+  SPORT_OPTIONS,
+  clock,
+  courtLabel,
+  dayOfMonth,
+  deviceToday,
+  distance,
+  monthShort,
+  paiseToRupees,
+  relativeDay,
+  sportId,
+  sportList,
+  sportName,
+  untilStart,
+  type Sport,
+} from "../format";
+import { Icon, type IconName } from "../icons";
+import { StateIcon } from "../kit";
+import { useHere } from "../location";
+import { useNow } from "../now";
 import { SearchBar } from "../search";
 import { face, radius, type, useTheme } from "../theme";
 import {
-  Avatars,
+  Btn,
   Chip,
+  Group,
   HScroll,
   IconBtn,
   MapImage,
@@ -26,11 +57,81 @@ import {
   useTabScroll,
 } from "../ui";
 
-function NextGame() {
+export type VenueSummary = {
+  key: string;
+  name: string;
+  line: string;
+  area: string;
+  from: string | null;
+  photo: number | string | null;
+  art: number | null;
+  badge?: string;
+  open: () => void;
+};
+
+export const placeSummary = (p: Place): VenueSummary => ({
+  key: p.id,
+  name: p.name,
+  line: `${p.sports} · ${p.area} · ${p.km}`,
+  area: `${p.area} · ${p.km}`,
+  from: rupees(p.from),
+  photo: p.photo,
+  art: null,
+  badge: p.badge,
+  open: () => go("venue", { id: p.id }),
+});
+
+const nearbySummary = (v: DiscoverVenue): VenueSummary => {
+  const where = [v.locality ?? v.city.name, distance(v.distanceMeters)].join(" · ");
+  const first = v.sports[0];
+  return {
+    key: v.id,
+    name: v.name,
+    line: `${sportList(v.sports)} · ${where}`,
+    area: where,
+    from: v.fromPricePerHourPaise === null ? null : paiseToRupees(v.fromPricePerHourPaise),
+    photo: v.photo,
+    art: first ? sportImg(sportId(first)) : null,
+    open: () => go("venue", { slug: v.slug, m: String(v.distanceMeters) }),
+  };
+};
+
+export function VenuePhoto({
+  photo,
+  art,
+  style,
+}: {
+  photo: number | string | null;
+  art: number | null;
+  style: StyleProp<ImageStyle>;
+}) {
   const t = useTheme();
+  if (photo !== null) {
+    return (
+      <Image
+        source={typeof photo === "string" ? { uri: photo } : photo}
+        style={style}
+        contentFit="cover"
+      />
+    );
+  }
+  return (
+    <View
+      style={[style, { backgroundColor: t.c.fill, alignItems: "center", justifyContent: "center" }]}
+    >
+      {art !== null && (
+        <Image source={art} style={{ width: "45%", height: "45%" }} contentFit="contain" />
+      )}
+    </View>
+  );
+}
+
+function NextGame({ booking }: { booking: MyBooking }) {
+  const t = useTheme();
+  const now = useNow();
   return (
     <Pressable
-      onPress={() => go("booking")}
+      onPress={() => go("booking", { id: booking.id, slug: booking.venue.slug })}
       style={{
         borderRadius: radius.lg,
         backgroundColor: t.c.pitch,
@@ -61,18 +162,19 @@ function NextGame() {
           }}
         >
           <Text style={{ fontFamily: face(700), fontSize: 11, lineHeight: 14, color: "#c8322b" }}>
-            DEC
+            {monthShort(booking.date).toUpperCase()}
           </Text>
           <Text style={{ fontFamily: face(700), fontSize: 22, lineHeight: 24, color: "#121412" }}>
-            18
+            {dayOfMonth(booking.date)}
           </Text>
         </View>
         <View style={{ flex: 1 }}>
           <Text style={{ fontFamily: face(700), fontSize: 17, lineHeight: 22, color: t.c.onPitch }}>
-            Kickback Turf
+            {booking.venue.name}
           </Text>
           <Text style={[type.caption, { color: t.c.onPitch }]}>
-            Tonight · 6:00 PM · Pitch A, 5-a-side
+            {relativeDay(booking.date, deviceToday())} · {clock(booking.start)} ·{" "}
+            {courtLabel(booking.courtName)}
           </Text>
         </View>
       </View>
@@ -97,7 +199,7 @@ function NextGame() {
             fontVariant: ["tabular-nums"],
           }}
         >
-          In 3h 20m
+          {untilStart(Date.parse(booking.startsAt) - now)}
         </Text>
       </View>
       <View
@@ -110,20 +212,9 @@ function NextGame() {
           borderTopColor: "rgba(255, 255, 255, 0.18)",
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <Avatars
-            size={26}
-            ring={t.c.pitch}
-            people={[
-              { initials: "AK", tone: 0 },
-              { initials: "RS", tone: 1 },
-              { initials: "AD", tone: 2 },
-            ]}
-          />
-          <Text style={{ fontFamily: face(600), fontSize: 13, color: t.c.onPitch }}>
-            3 of 5 paid
-          </Text>
-        </View>
+        <Text style={{ fontFamily: face(600), fontSize: 13, color: t.c.onPitch }}>
+          {booking.reference}
+        </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
           <Text style={{ fontFamily: face(600), fontSize: 13, color: t.c.onPitch }}>Ticket</Text>
           <Icon name="arrow-right" size={16} color={t.c.onPitch} />
@@ -134,18 +225,18 @@ function NextGame() {
 }
 
 export function VenueCard({
-  place,
+  venue,
   width,
   saved: initial = false,
 }: {
-  place: Place;
+  venue: VenueSummary;
   width?: number;
   saved?: boolean;
 }) {
   const t = useTheme();
   const [saved, setSaved] = useState(initial);
   return (
-    <Pressable onPress={() => go("venue", { id: place.id })} style={{ width, gap: 10 }}>
+    <Pressable onPress={venue.open} style={{ width, gap: 10 }}>
       <View
         style={{
           aspectRatio: 4 / 3,
@@ -154,16 +245,16 @@ export function VenueCard({
           backgroundColor: t.c.fill,
         }}
       >
-        <Image source={place.photo} style={{ flex: 1 }} contentFit="cover" />
-        {place.badge && (
+        <VenuePhoto photo={venue.photo} art={venue.art} style={{ flex: 1 }} />
+        {venue.badge && (
           <View style={{ position: "absolute", top: 12, left: 12 }}>
-            <PhotoBadge label={place.badge} />
+            <PhotoBadge label={venue.badge} />
           </View>
         )}
         <View style={{ position: "absolute", top: 10, right: 10 }}>
           <IconBtn
             name="heart"
-            label={saved ? `Remove ${place.name} from saved` : `Save ${place.name}`}
+            label={saved ? `Remove ${venue.name} from saved` : `Save ${venue.name}`}
             kind="glass"
             small
             fill={saved}
@@ -174,57 +265,188 @@ export function VenueCard({
       </View>
       <View style={{ gap: 1 }}>
         <Txt v="label" style={{ fontSize: 16, lineHeight: 22 }}>
-          {place.name}
+          {venue.name}
         </Txt>
         <Txt v="callout" c="ink2" style={{ fontFamily: face(400) }} lines={1}>
-          {place.sports} · {place.area} · {place.km}
+          {venue.line}
         </Txt>
-        <Txt v="callout" c="ink2" style={{ fontFamily: face(400) }}>
-          From{" "}
-          <Text style={{ fontFamily: face(700), color: t.c.ink, fontVariant: ["tabular-nums"] }}>
-            {rupees(place.from)}
-          </Text>{" "}
-          /hr
-        </Txt>
+        {venue.from && (
+          <Txt v="callout" c="ink2" style={{ fontFamily: face(400) }}>
+            From{" "}
+            <Text style={{ fontFamily: face(700), color: t.c.ink, fontVariant: ["tabular-nums"] }}>
+              {venue.from}
+            </Text>{" "}
+            /hr
+          </Txt>
+        )}
       </View>
     </Pressable>
   );
 }
 
-export function CompactVenue({ place }: { place: Place }) {
+export function CompactVenue({ venue }: { venue: VenueSummary }) {
   return (
-    <Pressable
-      onPress={() => go("venue", { id: place.id })}
-      style={{ flexDirection: "row", alignItems: "center", gap: 14 }}
-    >
-      <Image
-        source={place.photo}
+    <Pressable onPress={venue.open} style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+      <VenuePhoto
+        photo={venue.photo}
+        art={venue.art}
         style={{ width: 88, height: 88, borderRadius: radius.md }}
-        contentFit="cover"
       />
       <View style={{ flex: 1, gap: 2 }}>
         <Txt v="label" style={{ fontSize: 16, lineHeight: 22 }}>
-          {place.name}
+          {venue.name}
         </Txt>
         <Txt v="callout" c="ink2" style={{ fontFamily: face(400) }}>
-          {place.area} · {place.km}
+          {venue.area}
         </Txt>
-        <Txt v="callout" c="ink2" style={{ fontFamily: face(400) }}>
-          From{" "}
-          <Txt v="callout" style={{ fontFamily: face(700) }} num>
-            {rupees(place.from)}
-          </Txt>{" "}
-          /hr
-        </Txt>
+        {venue.from && (
+          <Txt v="callout" c="ink2" style={{ fontFamily: face(400) }}>
+            From{" "}
+            <Txt v="callout" style={{ fontFamily: face(700) }} num>
+              {venue.from}
+            </Txt>{" "}
+            /hr
+          </Txt>
+        )}
       </View>
     </Pressable>
+  );
+}
+
+function Notice({
+  icon,
+  tone,
+  title,
+  text,
+  action,
+}: {
+  icon: IconName;
+  tone: "info" | "neutral" | "warning";
+  title: string;
+  text: string;
+  action?: { label: string; icon?: IconName; onPress: () => void };
+}) {
+  return (
+    <Group style={{ padding: 20, gap: 10 }}>
+      <StateIcon icon={icon} tone={tone} size={56} />
+      <Txt v="title3" style={{ fontFamily: face(700) }}>
+        {title}
+      </Txt>
+      <Txt c="ink2">{text}</Txt>
+      {action && (
+        <Btn
+          label={action.label}
+          icon={action.icon}
+          size="md"
+          style={{ alignSelf: "flex-start", marginTop: 6 }}
+          onPress={action.onPress}
+        />
+      )}
+    </Group>
+  );
+}
+
+function NearbyList({ sport }: { sport: Sport | undefined }) {
+  const here = useHere();
+  const nearby = useNearby(here.here, sport);
+  if (here.status === "off" || here.status === "blocked") {
+    return (
+      <View style={{ paddingHorizontal: 20, marginTop: 32 }}>
+        <Notice
+          icon="map-line"
+          tone="info"
+          title="Location is off"
+          text="Turn it on to see the turfs and courts closest to you, nearest first."
+          action={{
+            label: here.status === "blocked" ? "Open Settings" : "Turn on",
+            icon: "locate",
+            onPress: () => void here.ask(),
+          }}
+        />
+      </View>
+    );
+  }
+  if (!here.here || nearby.isPending) {
+    return <ActivityIndicator style={{ marginTop: 48 }} />;
+  }
+  if (nearby.isError) {
+    return (
+      <View style={{ paddingHorizontal: 20, marginTop: 32 }}>
+        <Notice
+          icon="cloud-warning"
+          tone="warning"
+          title="Couldn't load venues"
+          text={messageOf(nearby.error)}
+          action={{ label: "Try again", icon: "retry", onPress: () => void nearby.refetch() }}
+        />
+      </View>
+    );
+  }
+  const { area, venues } = nearby.data;
+  if (venues.length === 0) {
+    return (
+      <View style={{ paddingHorizontal: 20, marginTop: 32 }}>
+        <Notice
+          icon="compass"
+          tone="neutral"
+          title={
+            sport ? `No ${sportName(sport).toLowerCase()} near you yet` : "No turfs near you yet"
+          }
+          text={`Nothing on Yoorker within ${area.radiusKm} km of you yet. We're adding venues city by city.`}
+        />
+      </View>
+    );
+  }
+  const cards = venues.map(nearbySummary);
+  return (
+    <>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          paddingHorizontal: 20,
+          marginTop: 32,
+          marginBottom: 12,
+        }}
+      >
+        <Txt v="title2">Near you</Txt>
+        {area.expanded && (
+          <Txt v="caption" c="ink2">
+            Within {area.radiusKm} km
+          </Txt>
+        )}
+      </View>
+      <HScroll gap={12}>
+        {cards.slice(0, 3).map((v) => (
+          <VenueCard key={v.key} venue={v} width={272} />
+        ))}
+      </HScroll>
+      {cards.length > 3 && (
+        <>
+          <Txt v="title2" style={{ paddingHorizontal: 20, marginTop: 32, marginBottom: 14 }}>
+            More nearby
+          </Txt>
+          <View style={{ paddingHorizontal: 20, gap: 16 }}>
+            {cards.slice(3).map((v) => (
+              <CompactVenue key={v.key} venue={v} />
+            ))}
+          </View>
+        </>
+      )}
+    </>
   );
 }
 
 export function Home() {
   const t = useTheme();
   const scroll = useTabScroll(6);
-  const [sport, setSport] = useState<SportId | "all">("all");
+  const session = useSession();
+  const here = useHere();
+  const [sport, setSport] = useState<Sport | "all">("all");
+  const upcoming = useMyBookings("upcoming", session.status === "in");
+  const next = upcoming.data?.pages[0]?.items.find((b) => b.status === "CONFIRMED");
+  const place = here.status === "on" ? (here.here?.place ?? "Your location") : "Turn on location";
   return (
     <Screen>
       <ScrollView {...scroll}>
@@ -237,16 +459,19 @@ export function Home() {
             paddingBottom: 14,
           }}
         >
-          <View>
+          <View style={{ flex: 1 }}>
             <Txt v="caption" c="ink2">
               Playing near
             </Txt>
             <Pressable
-              onPress={() => go("location")}
+              onPress={here.status === "on" ? undefined : () => void here.ask()}
               style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
             >
-              <Text style={[type.title3, { fontFamily: face(700), color: t.c.ink }]}>
-                {HERE.area}, {HERE.city}
+              <Text
+                numberOfLines={1}
+                style={[type.title3, { fontFamily: face(700), color: t.c.ink, flexShrink: 1 }]}
+              >
+                {place}
               </Text>
               <Icon name="caret-down" size={16} color={t.c.ink} />
             </Pressable>
@@ -263,49 +488,22 @@ export function Home() {
         </View>
         <HScroll style={{ marginTop: 16 }}>
           <Chip label="All" selected={sport === "all"} onPress={() => setSport("all")} />
-          {SPORTS.slice(0, 6).map((s) => (
+          {SPORT_OPTIONS.map((s) => (
             <Chip
-              key={s.id}
-              label={s.name === "Box cricket" ? "Cricket" : s.name}
-              img={sportImg(s.id)}
-              selected={sport === s.id}
-              onPress={() => setSport(s.id)}
+              key={s}
+              label={sportName(s)}
+              img={sportImg(sportId(s))}
+              selected={sport === s}
+              onPress={() => setSport(s)}
             />
           ))}
         </HScroll>
-        <View style={{ paddingHorizontal: 20, marginTop: 24 }}>
-          <NextGame />
-        </View>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "baseline",
-            justifyContent: "space-between",
-            paddingHorizontal: 20,
-            marginTop: 32,
-            marginBottom: 12,
-          }}
-        >
-          <Txt v="title2">Near you</Txt>
-          <Pressable onPress={() => go("explore")}>
-            <Txt v="label" c="brand">
-              See all
-            </Txt>
-          </Pressable>
-        </View>
-        <HScroll gap={12}>
-          {PLACES.slice(0, 3).map((p) => (
-            <VenueCard key={p.id} place={p} width={272} />
-          ))}
-        </HScroll>
-        <Txt v="title2" style={{ paddingHorizontal: 20, marginTop: 32, marginBottom: 14 }}>
-          More in {HERE.city}
-        </Txt>
-        <View style={{ paddingHorizontal: 20, gap: 16 }}>
-          {PLACES.slice(3).map((p) => (
-            <CompactVenue key={p.id} place={p} />
-          ))}
-        </View>
+        {next && (
+          <View style={{ paddingHorizontal: 20, marginTop: 24 }}>
+            <NextGame booking={next} />
+          </View>
+        )}
+        <NearbyList sport={sport === "all" ? undefined : sport} />
       </ScrollView>
     </Screen>
   );

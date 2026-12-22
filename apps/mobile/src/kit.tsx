@@ -384,8 +384,18 @@ export function EmptyArt({ width = 180 }: { width?: number }) {
 export function KeyValue({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
   return (
     <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
-      <Txt c="ink2">{k}</Txt>
-      <Txt num style={{ fontFamily: face(strong ? 700 : 500), flexShrink: 1, textAlign: "right" }}>
+      <Txt c="ink2" style={{ flex: 1 }}>
+        {k}
+      </Txt>
+      <Txt
+        num
+        style={{
+          fontFamily: face(strong ? 700 : 500),
+          flexShrink: 0,
+          maxWidth: "60%",
+          textAlign: "right",
+        }}
+      >
         {v}
       </Txt>
     </View>

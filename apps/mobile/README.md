@@ -1,7 +1,9 @@
 # Player app (Expo)
 
-The Yoorker player app in React Native, built from the iOS design canvas. It is UI only for now:
-every screen works with sample data, and nothing talks to the API, books or charges.
+The Yoorker player app in React Native, built from the iOS design canvas. Sign-in, venues near
+you, the venue page, picking a slot, holding it, and My bookings use the API. Paying in the app is
+next (TURF-412); the Pay button says so and charges nothing. Explore's map, search, offers, split
+payments and the account screens still use sample data.
 
 ## Run it on your phone
 
@@ -73,17 +75,48 @@ pnpm --filter @yoorker/mobile start:dev --tunnel
 `start` keeps serving Expo Go. A new build is only needed when native code or `app.json` changes
 (icons, splash, new native packages); screen and code changes load from the dev server.
 
+## Use your own API
+
+Copy `.env.example` to `.env` in `apps/mobile` and set:
+
+- `EXPO_PUBLIC_API_URL`: the API the app calls. A phone can't reach `localhost` inside WSL, so
+  start your local API (`pnpm --filter @yoorker/api dev`), then open a tunnel to it and use the
+  `https://….trycloudflare.com` address it prints:
+
+  ```bash
+  cloudflared tunnel --url http://localhost:4000
+  ```
+
+  The address changes each time the tunnel starts; restart the dev server after changing `.env`.
+
+- `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`: the Google OAuth web client ID, the same value as
+  `GOOGLE_CLIENT_IDS` in the API. Google sign-in on Android also needs an Android OAuth client in
+  the same Google Cloud project, with the package name `com.yoorker.app` and the SHA-1 that
+  `npx eas-cli@latest credentials -p android` shows for the build's keystore.
+
+Development builds also show **Test sign-in with a phone code** on the sign-in screen. It works
+with an API that has phone codes on (the default outside production) and prints the code in the
+API's log instead of texting it.
+
+The app keeps its session token in the phone's secure storage and sends it as a Bearer header
+(ADR-0008). Location is asked for after sign-in, used only while the app is open, and never sent
+anywhere except the venues-near-me search.
+
 ## Layout
 
 - `src/app/` routes: `index.tsx` is the splash, `screens.tsx` the list of every screen, `(tabs)/`
   holds the four tabs, and `[screen].tsx` opens any other screen by name
+- `src/api/` the API client, the signed-in session and its secure storage, Google sign-in, and
+  the queries each screen uses; `src/location.tsx` the player's location; `src/times.ts` merges
+  each court's free times into one list
 - `src/screens/` the screens, grouped by flow (start, setup, discover, find, venue, book, pay,
   manage, me, account, states)
 - `src/ui.tsx`, `src/kit.tsx`, `src/search.tsx`, `src/tabbar.tsx`, `src/icons.tsx` shared parts:
   text, rows, sheets, the search bar, the tab bar and icons
 - `src/theme.tsx` light and dark colours, type scale and the Figtree font
 - `src/data/` sample venues, prices and slots (`index.ts`) and their photos (`images.ts`), plus
-  `HERE`, the sample player location
+  `HERE`, the sample player location. Screens opened from the **All screens** list without real
+  ids (a venue without a `slug`, a booking without an `id`) still show this sample data
 
 ## Checks
 
