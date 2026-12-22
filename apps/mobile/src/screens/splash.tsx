@@ -1,7 +1,7 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import Animated, {
   Easing,
@@ -15,6 +15,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useSession } from "../api/session";
 import { CricketBall, Wordmark } from "../brand";
 import { face } from "../theme";
 
@@ -38,8 +39,17 @@ export function Splash() {
   const line = useSharedValue(0);
   const bar = useSharedValue(0);
 
+  const { status } = useSession();
+  const [done, setDone] = useState(false);
+
   useEffect(() => {
-    const next = () => router.replace({ pathname: "/[screen]", params: { screen: "signin" } });
+    if (!done || status === "loading") return;
+    if (status === "in") router.replace("/home");
+    else router.replace({ pathname: "/[screen]", params: { screen: "signin" } });
+  }, [done, status]);
+
+  useEffect(() => {
+    const next = () => setDone(true);
     if (reduce) {
       lift.value = 1;
       word.value = 1;
@@ -98,7 +108,7 @@ export function Splash() {
   return (
     <Pressable
       accessibilityLabel="Yoorker. Book the exact slot you want."
-      onPress={() => router.replace({ pathname: "/[screen]", params: { screen: "signin" } })}
+      onPress={() => setDone(true)}
       style={{ flex: 1, backgroundColor: SPLASH_GREEN }}
     >
       <StatusBar style="light" />

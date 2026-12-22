@@ -1,15 +1,34 @@
+import type { Booking, VenuePage } from "@yoorker/contracts";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Pressable, Share, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, Share, Text, TextInput, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PHOTOS } from "@/data/images";
 
+import { messageOf } from "../api/client";
+import { useBooking, useVenuePage } from "../api/queries";
 import { PLACES, PLAYERS, rupees } from "../data";
+import {
+  clock,
+  courtLine,
+  distance,
+  duration,
+  localDate,
+  metersBetween,
+  paiseToRupees,
+  relativeDay,
+  shortDate,
+  sportName,
+  statusLabel,
+  timeRange,
+  type Sport,
+} from "../format";
 import { Icon, type IconName } from "../icons";
 import { KeyValue, StateIcon, Stars, Timeline } from "../kit";
+import { useHere } from "../location";
 import { face, radius, type, useTheme } from "../theme";
 import {
   Avatar,
@@ -59,7 +78,7 @@ function Quick({ icon, label, onPress }: { icon: IconName; label: string; onPres
   );
 }
 
-export function BookingDetail() {
+function SampleBookingDetail() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   return (
@@ -188,6 +207,160 @@ export function BookingDetail() {
       </ScrollView>
     </Screen>
   );
+}
+
+function LiveBookingDetail({ booking, venue }: { booking: Booking; venue: VenuePage }) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const here = useHere();
+  const sport = booking.sport as Sport;
+  const court = venue.courts.find((c) => c.id === booking.courtId);
+  const today = localDate(new Date(), venue.timezone);
+  const confirmed = booking.status === "CONFIRMED";
+  const held = booking.status === "HELD";
+  const tone =
+    confirmed || booking.status === "COMPLETED" ? "success" : held ? "warning" : "danger";
+  const away = here.here ? distance(metersBetween(here.here, venue.location)) : null;
+  const directions = `https://www.google.com/maps/dir/?api=1&destination=${venue.location.lat},${venue.location.lng}`;
+  return (
+    <Screen bg="surface">
+      <View style={{ paddingTop: insets.top, backgroundColor: t.c.surface }}>
+        <NavBar
+          title="Your booking"
+          right={
+            <IconBtn
+              name="share"
+              label="Share booking"
+              onPress={() =>
+                Share.share({
+                  message: `${sportName(sport)} at ${venue.name}, ${shortDate(booking.date)} ${clock(booking.start)}. Booking ${booking.reference}`,
+                })
+              }
+            />
+          }
+        />
+      </View>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 140, gap: 16 }}>
+        <View style={{ gap: 6, marginTop: 4 }}>
+          <Badge
+            tone={tone}
+            label={statusLabel(booking.status, booking.paymentStatus)}
+            icon={confirmed ? "check" : undefined}
+          />
+          <Txt v="title1">
+            {relativeDay(booking.date, today)}, {timeRange(booking.start, booking.end)}
+          </Txt>
+          <Txt c="ink2">
+            {venue.name} · {court ? courtLine(court.name, sport) : sportName(sport)}
+          </Txt>
+        </View>
+        {confirmed && (
+          <Group style={{ padding: 16, flexDirection: "row", alignItems: "center", gap: 16 }}>
+            <View style={{ padding: 6, borderRadius: radius.sm, backgroundColor: "#ffffff" }}>
+              <QRCode
+                value={booking.reference}
+                size={84}
+                color="#121412"
+                backgroundColor="#ffffff"
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Txt v="caption" c="ink2">
+                Show at the gate
+              </Txt>
+              <Text
+                style={{ fontFamily: face(800), fontSize: 26, letterSpacing: 2, color: t.c.ink }}
+              >
+                {booking.reference}
+              </Text>
+              <Txt v="caption" c="ink2">
+                The desk finds you by this code
+              </Txt>
+            </View>
+          </Group>
+        )}
+        <Group style={{ padding: 16, gap: 14 }}>
+          <View>
+            <Txt v="label">{venue.address}</Txt>
+            <Txt v="caption" c="ink2">
+              {[away && `${away} away`, venue.locality, venue.city.name]
+                .filter((part) => part && !venue.address.includes(part))
+                .join(" · ")}
+            </Txt>
+          </View>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Quick
+              icon="directions"
+              label="Directions"
+              onPress={() => Linking.openURL(directions).catch(() => undefined)}
+            />
+            <Quick
+              icon="pin"
+              label="Venue"
+              onPress={() => go("venue", { slug: venue.slug, tab: "location" })}
+            />
+          </View>
+        </Group>
+        <Group style={{ padding: 16, gap: 10 }}>
+          <Txt v="label">Payment</Txt>
+          <KeyValue
+            k={`Slot price · ${duration(booking.minutes)}`}
+            v={paiseToRupees(booking.pricePaise)}
+          />
+          <KeyValue
+            k={
+              booking.paymentStatus === "NOT_PAID"
+                ? "To pay"
+                : booking.paymentStatus === "REFUNDED"
+                  ? "Refunded"
+                  : "Paid"
+            }
+            v={paiseToRupees(booking.pricePaise)}
+            strong
+          />
+          <Txt v="caption" c="ink2">
+            Booking ref {booking.reference}
+          </Txt>
+        </Group>
+        <Group>
+          <Row first icon="headset" title="Get help" chevron onPress={() => go("help")} />
+        </Group>
+      </ScrollView>
+      {held && (
+        <BookingBar
+          stacked
+          cta={`Pay ${paiseToRupees(booking.pricePaise)}`}
+          onPress={() => go("checkout", { id: booking.id, slug: venue.slug })}
+        />
+      )}
+    </Screen>
+  );
+}
+
+export function BookingDetail() {
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ id?: string; slug?: string }>();
+  const booking = useBooking(params.id);
+  const venue = useVenuePage(params.slug);
+  if (!params.id || !params.slug) return <SampleBookingDetail />;
+  if (!booking.data || !venue.data) {
+    const error = booking.error ?? venue.error;
+    return (
+      <Screen>
+        <View style={{ paddingTop: insets.top }}>
+          <NavBar title="Your booking" />
+        </View>
+        {error ? (
+          <Txt c="danger" style={{ paddingHorizontal: 20, marginTop: 20 }}>
+            {messageOf(error)}
+          </Txt>
+        ) : (
+          <ActivityIndicator style={{ marginTop: 48 }} />
+        )}
+      </Screen>
+    );
+  }
+  return <LiveBookingDetail booking={booking.data} venue={venue.data} />;
 }
 
 type PastState = "played" | "noshow" | "cancelled";

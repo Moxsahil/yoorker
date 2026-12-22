@@ -1,8 +1,10 @@
-import { router } from "expo-router";
+import { otpRequestResponseSchema } from "@yoorker/contracts";
+import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Platform, Pressable, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { api, messageOf } from "../api/client";
 import { AREAS, HERE } from "../data";
 import { Icon, type IconName } from "../icons";
 import { Sheet } from "../kit";
@@ -371,9 +373,33 @@ export function Area() {
 export function Phone() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const { purpose } = useLocalSearchParams<{ purpose?: string }>();
   const [phone, setPhone] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const digits = phone.replace(/\D/g, "");
   const shown = digits.length > 5 ? digits.slice(0, 5) + " " + digits.slice(5, 10) : digits;
+  const signIn = purpose === "signin";
+  const sendCode = async () => {
+    setSending(true);
+    setError(null);
+    try {
+      const asked = await api("/auth/otp/request", otpRequestResponseSchema, {
+        method: "POST",
+        body: { phone: digits },
+      });
+      go("code", { challengeId: asked.challengeId, phone: `+91${digits}` });
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setSending(false);
+    }
+  };
+  const save = () => {
+    if (digits.length !== 10) return;
+    if (signIn) void sendCode();
+    else back();
+  };
   return (
     <Screen>
       <View style={{ paddingTop: insets.top }}>
@@ -384,10 +410,11 @@ export function Phone() {
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 160, gap: 20 }}
       >
         <View style={{ marginTop: 8 }}>
-          <Txt v="title1">Your mobile number</Txt>
+          <Txt v="title1">{signIn ? "Test sign-in" : "Your mobile number"}</Txt>
           <Txt c="ink2" style={{ marginTop: 8 }}>
-            The venue calls this number if anything changes with your booking. We don&apos;t send
-            texts.
+            {signIn
+              ? "For development builds only. You get a 6-digit code; a test API prints it in its log instead of texting it."
+              : "The venue calls this number if anything changes with your booking. We don't send texts."}
           </Txt>
         </View>
         <Field label="Mobile number">
@@ -400,31 +427,46 @@ export function Phone() {
             maxLength={11}
           />
         </Field>
-        <View
-          style={{
-            flexDirection: "row",
-            gap: 12,
-            padding: 14,
-            borderRadius: radius.md,
-            backgroundColor: t.c.surface,
-          }}
-        >
-          <Icon name="shield" size={20} color={t.c.ink} />
-          <View style={{ flex: 1 }}>
-            <Txt v="label" style={{ fontSize: 14 }}>
-              Who sees it
-            </Txt>
-            <Txt v="callout" c="ink2" style={{ fontFamily: face(400) }}>
-              Only the venues you book with, and only for your bookings. Change it any time in Edit
-              profile.
-            </Txt>
+        {error && (
+          <Txt v="callout" c="danger">
+            {error}
+          </Txt>
+        )}
+        {!signIn && (
+          <View
+            style={{
+              flexDirection: "row",
+              gap: 12,
+              padding: 14,
+              borderRadius: radius.md,
+              backgroundColor: t.c.surface,
+            }}
+          >
+            <Icon name="shield" size={20} color={t.c.ink} />
+            <View style={{ flex: 1 }}>
+              <Txt v="label" style={{ fontSize: 14 }}>
+                Who sees it
+              </Txt>
+              <Txt v="callout" c="ink2" style={{ fontFamily: face(400) }}>
+                Only the venues you book with, and only for your bookings. Change it any time in
+                Edit profile.
+              </Txt>
+            </View>
           </View>
-        </View>
+        )}
       </ScrollView>
       <BookingBar
         stacked
-        cta={digits.length === 10 ? "Save number" : "Enter 10 digits"}
-        onPress={() => digits.length === 10 && back()}
+        cta={
+          digits.length !== 10
+            ? "Enter 10 digits"
+            : signIn
+              ? sending
+                ? "Sending…"
+                : "Send code"
+              : "Save number"
+        }
+        onPress={save}
       />
     </Screen>
   );

@@ -12,7 +12,7 @@ import { EmptyArt, Sheet } from "../kit";
 import { Marked, SearchField } from "../search";
 import { face, radius, useTheme } from "../theme";
 import { Btn, Chip, NavBar, Screen, ScrollView, Txt, back, go } from "../ui";
-import { VenueCard } from "./discover";
+import { VenueCard, placeSummary } from "./discover";
 
 const COUNT: Record<string, number> = {
   football: 14,
@@ -491,7 +491,7 @@ export function Saved() {
         >
           {list.map((p) => (
             <View key={p.id}>
-              <VenueCard place={p} saved />
+              <VenueCard venue={placeSummary(p)} saved />
               <Btn
                 label="Remove from saved"
                 kind="ghost"
