@@ -2,13 +2,49 @@ const KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
 
 export const hasGoogleMaps = Boolean(KEY);
 
-let ready: Promise<void> | null = null;
+export const MAP_ID = import.meta.env.VITE_GOOGLE_MAPS_MAP_ID || "DEMO_MAP_ID";
 
-function load(): Promise<void> {
+let ready: Promise<void> | null = null;
+let refused = false;
+const onRefusal = new Set<() => void>();
+
+export function whenRefused(listener: () => void): () => void {
+  if (refused) listener();
+  else onRefusal.add(listener);
+  return () => {
+    onRefusal.delete(listener);
+  };
+}
+
+export const keyProblem = () =>
+  `Google refused this request. In Google Cloud, check that the Maps API key allows ${window.location.origin} and has the Maps JavaScript API, Places API (New) and Geocoding API turned on.`;
+
+export function mapsMessage(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  if (
+    refused ||
+    /permission denied|request_denied|not authori[sz]ed|referer|api ?key|not been used|disabled|billing/i.test(
+      text,
+    )
+  )
+    return keyProblem();
+  if (/over_query_limit|quota|too many/i.test(text))
+    return "Google Maps is busy. Wait a minute and try again.";
+  if (/network|failed to fetch|load google maps|timed? ?out/i.test(text))
+    return "Couldn't reach Google Maps. Check your connection and try again.";
+  return text;
+}
+
+export function loadMaps(): Promise<void> {
   if (!KEY) return Promise.reject(new Error("Google Maps isn't set up"));
   ready ??= new Promise<void>((resolve, reject) => {
     const callback = "__yoorkerMapsReady";
-    (window as unknown as Record<string, () => void>)[callback] = resolve;
+    const hooks = window as unknown as Record<string, () => void>;
+    hooks[callback] = resolve;
+    hooks.gm_authFailure = () => {
+      refused = true;
+      for (const listener of onRefusal) listener();
+    };
     const script = document.createElement("script");
     script.src = `https://maps.googleapis.com/maps/api/js?${new URLSearchParams({
       key: KEY,
@@ -65,7 +101,7 @@ function fromComponents(components: Component[], formatted: string | null | unde
 }
 
 export async function newSearchSession() {
-  await load();
+  await loadMaps();
   const { AutocompleteSessionToken } = (await google.maps.importLibrary(
     "places",
   )) as google.maps.PlacesLibrary;
@@ -76,7 +112,7 @@ export async function suggestPlaces(
   input: string,
   sessionToken: google.maps.places.AutocompleteSessionToken,
 ): Promise<Suggestion[]> {
-  await load();
+  await loadMaps();
   const { AutocompleteSuggestion } = (await google.maps.importLibrary(
     "places",
   )) as google.maps.PlacesLibrary;
@@ -120,18 +156,24 @@ export async function placeDetails(suggestion: Suggestion): Promise<FoundPlace> 
 }
 
 async function geocode(request: google.maps.GeocoderRequest) {
-  await load();
+  await loadMaps();
   const { Geocoder } = (await google.maps.importLibrary(
     "geocoding",
   )) as google.maps.GeocodingLibrary;
   const results = await new Geocoder()
     .geocode({ ...request, language: "en" })
-    .then((response) => response.results)
     .catch((error: { code?: string }) => {
-      if (error.code === "ZERO_RESULTS") return [];
+      if (error.code === "ZERO_RESULTS") return { results: [] };
       throw error;
+    })
+    .then((response: google.maps.GeocoderResponse | undefined) => {
+      if (!response) throw new Error("REQUEST_DENIED");
+      return response.results;
     });
-  const best = results[0];
+  const best = results.find(
+    (result) =>
+      !result.types.some((type) => type === "country" || type === "administrative_area_level_1"),
+  );
   if (!best) return null;
   return {
     lat: best.geometry.location.lat(),

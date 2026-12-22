@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, LocateFixedIcon, MapPinIcon, SearchIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Link, useRouter } from "@/kit/framework";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import {
   addressAt,
   findAddress,
   hasGoogleMaps,
+  mapsMessage,
   type AddressFields,
   type FoundPlace,
 } from "@/lib/google-maps";
@@ -24,6 +25,7 @@ import { cn } from "@/lib/utils";
 import type { Organisation, Venue } from "@/lib/yoorker";
 
 import { AddressSearch } from "./address-search";
+import { PinMap } from "./pin-map";
 import { VenueMap } from "./venue-map";
 
 const AMENITIES = [
@@ -70,6 +72,7 @@ export function NewVenuePage() {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState<string | null>(null);
   const [address, setAddress] = useState("");
+  const [addressByHand, setAddressByHand] = useState(false);
   const [locality, setLocality] = useState("");
   const [pincode, setPincode] = useState("");
   const [city, setCity] = useState("");
@@ -77,6 +80,8 @@ export function NewVenuePage() {
   const [coords, setCoords] = useState("");
   const [amenities, setAmenities] = useState<string[]>([]);
   const [finding, setFinding] = useState<"address" | "here" | null>(null);
+  const [pinNote, setPinNote] = useState<{ problem: boolean; text: string } | null>(null);
+  const pinRequest = useRef(0);
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState(false);
 
@@ -92,8 +97,48 @@ export function NewVenuePage() {
     setPincode((v) => v || found.pincode);
   };
 
+  const fillFromPin = (found: AddressFields) => {
+    const keep = addressByHand && address.trim() !== "";
+    if (!keep) setAddress(found.address);
+    if (found.locality) setLocality(found.locality);
+    if (found.city) setCity(found.city);
+    if (found.state) setState(found.state);
+    if (found.pincode) setPincode(found.pincode);
+    return keep;
+  };
+
+  const movePin = async (lat: number, lng: number) => {
+    setCoords(pin(lat, lng));
+    setPinNote(null);
+    if (!hasGoogleMaps) return;
+    const request = ++pinRequest.current;
+    try {
+      const found = await addressAt(lat, lng);
+      if (request !== pinRequest.current) return;
+      if (!found) {
+        setPinNote({
+          problem: false,
+          text: "Google has no address for this spot. Type it in the Address card.",
+        });
+        return;
+      }
+      const kept = fillFromPin(found);
+      setPinNote({
+        problem: false,
+        text: kept
+          ? `Google lists this spot as ${found.address}. Your street address is kept.`
+          : `Address filled in from the pin: ${found.address}.`,
+      });
+    } catch (error) {
+      if (request === pinRequest.current) setPinNote({ problem: true, text: mapsMessage(error) });
+    }
+  };
+
   const pickPlace = (found: FoundPlace) => {
+    pinRequest.current++;
+    setPinNote(null);
     setCoords(pin(found.lat, found.lng));
+    setAddressByHand(false);
     setAddress(found.address);
     setLocality(found.locality);
     setCity(found.city);
@@ -103,23 +148,37 @@ export function NewVenuePage() {
   };
 
   const locateAddress = async () => {
+    const query = [address, locality, city, state, pincode]
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .join(", ");
+    if (!query) {
+      setPinNote({
+        problem: true,
+        text: "Type the street address or area first, then press Find address.",
+      });
+      return;
+    }
+    pinRequest.current++;
     setFinding("address");
+    setPinNote(null);
     try {
-      const found = await findAddress(
-        [address, locality, city, state, pincode].filter(Boolean).join(", "),
-      );
+      const found = await findAddress(query);
       if (!found) {
-        toast.add({
-          type: "error",
-          title: "Couldn't find that address",
-          description: "Add the area and city, or paste the pin's coordinates from Google Maps.",
+        setPinNote({
+          problem: true,
+          text: "Google couldn't find that address. Add the area and city, or drop the pin on the map.",
         });
         return;
       }
       setCoords(pin(found.lat, found.lng));
       fillEmpty(found);
+      setPinNote({
+        problem: false,
+        text: `Pin placed at ${found.address}. Drag it onto the gate if it's off.`,
+      });
     } catch (error) {
-      toast.add({ type: "error", title: (error as Error).message });
+      setPinNote({ problem: true, text: mapsMessage(error) });
     } finally {
       setFinding(null);
     }
@@ -130,24 +189,14 @@ export function NewVenuePage() {
     setFinding("here");
     navigator.geolocation.getCurrentPosition(
       async ({ coords: here }) => {
-        setCoords(pin(here.latitude, here.longitude));
-        try {
-          if (hasGoogleMaps) {
-            const found = await addressAt(here.latitude, here.longitude);
-            if (found) fillEmpty(found);
-          }
-        } catch {
-          // The pin is set; the address can still be typed.
-        } finally {
-          setFinding(null);
-        }
+        await movePin(here.latitude, here.longitude);
+        setFinding(null);
       },
       () => {
         setFinding(null);
-        toast.add({
-          type: "error",
-          title: "Couldn't read your location",
-          description: "Allow location access, or search for the venue instead.",
+        setPinNote({
+          problem: true,
+          text: "Couldn't read your location. Allow location access, or search for the venue instead.",
         });
       },
       { enableHighAccuracy: true, timeout: 10_000 },
@@ -303,7 +352,10 @@ export function NewVenuePage() {
                     id="v-address"
                     placeholder="Plot, street, landmark"
                     value={address}
-                    onChange={(e) => setAddress(e.target.value)}
+                    onChange={(e) => {
+                      setAddress(e.target.value);
+                      setAddressByHand(true);
+                    }}
                     aria-invalid={Boolean(show("address"))}
                   />
                   {fieldError(show("address"))}
@@ -391,7 +443,13 @@ export function NewVenuePage() {
             <Widget>
               <WidgetHeader title="Location on the map" icon={MapPinIcon} />
               <div className="flex flex-col gap-3 px-(--card-spacing)">
-                {point ? (
+                {hasGoogleMaps ? (
+                  <PinMap
+                    point={point}
+                    onMove={(lat, lng) => void movePin(lat, lng)}
+                    className="h-72"
+                  />
+                ) : point ? (
                   <VenueMap lat={point.lat} lng={point.lng} className="h-56" />
                 ) : (
                   <div className="flex h-56 flex-col items-center justify-center gap-1 rounded-xl border border-dashed text-center text-sm text-muted-foreground">
@@ -401,11 +459,7 @@ export function NewVenuePage() {
                 )}
                 <div className={cn("grid gap-2", hasGoogleMaps && "grid-cols-2")}>
                   {hasGoogleMaps && (
-                    <Button
-                      variant="outline"
-                      onClick={locateAddress}
-                      disabled={!address.trim() || finding !== null}
-                    >
+                    <Button variant="outline" onClick={locateAddress} disabled={finding !== null}>
                       <SearchIcon data-icon="inline-start" />
                       {finding === "address" ? "Finding…" : "Find address"}
                     </Button>
@@ -415,6 +469,17 @@ export function NewVenuePage() {
                     {finding === "here" ? "Locating…" : "I'm at the venue"}
                   </Button>
                 </div>
+                {pinNote && (
+                  <p
+                    role={pinNote.problem ? "alert" : "status"}
+                    className={cn(
+                      "text-xs",
+                      pinNote.problem ? "text-destructive" : "text-muted-foreground",
+                    )}
+                  >
+                    {pinNote.text}
+                  </p>
+                )}
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="v-coords">Pin coordinates</Label>
                   <Input
@@ -427,8 +492,9 @@ export function NewVenuePage() {
                   />
                   {fieldError(show("coords")) ?? (
                     <p className="text-xs text-muted-foreground">
-                      Check the pin is on the venue&apos;s gate. To fix it, copy the coordinates
-                      from Google Maps (right-click the spot) and paste them here.
+                      {hasGoogleMaps
+                        ? "Drag the pin onto the venue's gate, or click the map to drop it there. You can also paste coordinates from Google Maps."
+                        : "Check the pin is on the venue's gate. To fix it, copy the coordinates from Google Maps (right-click the spot) and paste them here."}
                     </p>
                   )}
                 </div>

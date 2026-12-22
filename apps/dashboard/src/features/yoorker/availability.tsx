@@ -36,7 +36,7 @@ import {
 
 import { LiveBadge, NoVenue } from "./common";
 import { PricesCard } from "./prices-editor";
-import { ScheduleCard } from "./schedule-editor";
+import { ScheduleCard, type ScheduleTab } from "./schedule-editor";
 import { AvailabilitySkeleton } from "./page-skeletons";
 
 function localDateTime(iso: string, timeZone: string): string {
@@ -393,6 +393,7 @@ export function AvailabilityPage() {
   const manager = role === "OWNER" || role === "MANAGER";
   const court = courts.find((c) => c.id === params.get("court")) ?? courts[0];
   const courtId = court?.id;
+  const [editing, setEditing] = useState<{ courtId: string; tab: ScheduleTab } | null>(null);
   const schedule = useQuery({
     queryKey: ["schedule", courtId],
     queryFn: () => api<CourtSchedule>(`/courts/${courtId}/schedule`),
@@ -437,7 +438,13 @@ export function AvailabilityPage() {
 
       <div className="grid gap-4 xl:grid-cols-3">
         {schedule.data && court ? (
-          <ScheduleCard court={court} schedule={schedule.data} manager={manager} />
+          <ScheduleCard
+            court={court}
+            schedule={schedule.data}
+            manager={manager}
+            editing={editing?.courtId === courtId ? editing.tab : null}
+            onEditingChange={(tab) => setEditing(tab ? { courtId, tab } : null)}
+          />
         ) : (
           <Skeleton className="h-64 rounded-2xl" />
         )}
@@ -459,6 +466,7 @@ export function AvailabilityPage() {
             prices={prices.data}
             durations={schedule.data.durations}
             manager={manager}
+            onEditLengths={() => setEditing({ courtId, tab: "lengths" })}
           />
         )}
       </div>

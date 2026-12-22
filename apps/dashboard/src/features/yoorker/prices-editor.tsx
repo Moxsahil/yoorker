@@ -113,6 +113,7 @@ function RuleDialog({
   onOpenChange,
   onSave,
   onDelete,
+  onEditLengths,
 }: {
   rule: PriceRule | null;
   durations: CourtDuration[];
@@ -120,6 +121,7 @@ function RuleDialog({
   onOpenChange: (open: boolean) => void;
   onSave: (rule: PriceRule) => Promise<boolean>;
   onDelete?: () => Promise<boolean>;
+  onEditLengths?: () => void;
 }) {
   const lengths = [...new Set(durations.map((d) => d.minutes))];
   const [name, setName] = useState(rule?.name ?? "");
@@ -146,11 +148,13 @@ function RuleDialog({
     ? "Give the rule a name, e.g. Weekend evening."
     : !onDate && weekdays.length === 0
       ? "Pick at least one day."
-      : paise === null || price === ""
-        ? "Enter a price in whole rupees."
-        : wholeSlot && !minutes
-          ? "A price for the whole slot needs a slot length."
-          : null;
+      : wholeSlot && lengths.length === 0
+        ? "A price for the whole slot needs a booking length. This court has none yet."
+        : paise === null || price === ""
+          ? "Enter a price in whole rupees."
+          : wholeSlot && !minutes
+            ? "A price for the whole slot needs a slot length."
+            : null;
 
   const save = async () => {
     if (problem) return;
@@ -323,17 +327,42 @@ function RuleDialog({
                 className="w-full"
                 value={minutes === null ? "" : String(minutes)}
                 onChange={(e) => setMinutes(e.target.value ? Number(e.target.value) : null)}
+                disabled={lengths.length === 0}
               >
-                {!wholeSlot && <NativeSelectOption value="">Any length</NativeSelectOption>}
+                {(!wholeSlot || lengths.length === 0) && (
+                  <NativeSelectOption value="">
+                    {lengths.length === 0 ? "No lengths yet" : "Any length"}
+                  </NativeSelectOption>
+                )}
                 {lengths.map((m) => (
                   <NativeSelectOption key={m} value={String(m)}>
                     {lengthLabel(m)}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
-              <p className="text-xs text-muted-foreground">
-                Lengths come from Hours &amp; booking lengths.
-              </p>
+              {lengths.length === 0 ? (
+                <p className="text-xs text-warning-foreground dark:text-warning">
+                  This court has no booking lengths yet, so there&apos;s no slot to pick.{" "}
+                  {onEditLengths ? (
+                    <button
+                      type="button"
+                      className="font-medium underline underline-offset-2 hover:text-foreground"
+                      onClick={() => {
+                        onOpenChange(false);
+                        onEditLengths();
+                      }}
+                    >
+                      Add them in Hours &amp; booking lengths
+                    </button>
+                  ) : (
+                    "Add them in Hours & booking lengths."
+                  )}
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Lengths come from Hours &amp; booking lengths.
+                </p>
+              )}
             </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor="rule-priority">Priority</Label>
@@ -407,12 +436,14 @@ export function PricesCard({
   durations,
   manager,
   className,
+  onEditLengths,
 }: {
   courtId: string;
   prices: CourtPrices;
   durations: CourtDuration[];
   manager: boolean;
   className?: string;
+  onEditLengths?: () => void;
 }) {
   const client = useQueryClient();
   const [dialog, setDialog] = useState<{ open: boolean; index: number | null }>({
@@ -619,6 +650,7 @@ export function PricesCard({
         onOpenChange={(open) => setDialog((d) => ({ ...d, open }))}
         onSave={saveRule}
         onDelete={dialog.index === null ? undefined : deleteRule}
+        onEditLengths={onEditLengths}
       />
     </Widget>
   );
