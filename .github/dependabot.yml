@@ -12,6 +12,18 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    # The Expo SDK pins these versions, and the app breaks if they drift. Update them with
+    # `npx expo install --fix` in apps/mobile, then make a new development build.
+    ignore:
+      - dependency-name: "expo"
+      - dependency-name: "expo-*"
+      - dependency-name: "@expo/*"
+      - dependency-name: "react"
+      - dependency-name: "react-dom"
+      - dependency-name: "react-native"
+      - dependency-name: "react-native-*"
+      - dependency-name: "@react-native/*"
+      - dependency-name: "@react-native-google-signin/*"
 
   - package-ecosystem: github-actions
     directory: /
