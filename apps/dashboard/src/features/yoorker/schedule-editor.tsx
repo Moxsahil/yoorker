@@ -93,6 +93,7 @@ function draftOf(schedule: CourtSchedule): Draft {
 const pastMidnight = (w: Window) => w.closes <= w.opens;
 
 type Tab = "hours" | "lengths";
+export type ScheduleTab = Tab;
 type Issue = { path: string; message: string };
 type Update = (change: (d: Draft) => Draft) => void;
 
@@ -104,17 +105,19 @@ function ScheduleDialog({
   schedule,
   open,
   onOpenChange,
+  startTab = "hours",
 }: {
   court: Court;
   schedule: CourtSchedule;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  startTab?: Tab;
 }) {
   const client = useQueryClient();
   const [draft, setDraft] = useState(() => draftOf(schedule));
   const [issues, setIssues] = useState<Issue[]>([]);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<Tab>("hours");
+  const [tab, setTab] = useState<Tab>(startTab);
 
   // Stable, so the memoised panels skip re-rendering when only the tab or the other panel changes.
   const update = useCallback<Update>((change) => {
@@ -655,12 +658,18 @@ export function ScheduleCard({
   court,
   schedule,
   manager,
+  editing: shown,
+  onEditingChange,
 }: {
   court: Court;
   schedule: CourtSchedule;
   manager: boolean;
+  editing?: Tab | null;
+  onEditingChange?: (tab: Tab | null) => void;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [own, setOwn] = useState<Tab | null>(null);
+  const editing = shown === undefined ? own : shown;
+  const setEditing = onEditingChange ?? setOwn;
   return (
     <Widget>
       <WidgetHeader
@@ -668,7 +677,12 @@ export function ScheduleCard({
         icon={Clock3Icon}
         action={
           manager && (
-            <Button size="sm" variant="outline" className="me-2" onClick={() => setEditing(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="me-2"
+              onClick={() => setEditing("hours")}
+            >
               <PencilIcon data-icon="inline-start" />
               Edit
             </Button>
@@ -676,7 +690,12 @@ export function ScheduleCard({
         }
       />
       <div className="flex flex-col gap-4 px-(--card-spacing) pb-(--card-spacing) text-sm">
-        <div className="flex flex-wrap gap-1.5">
+        {schedule.durations.length === 0 && (
+          <p className="text-warning-foreground dark:text-warning">
+            No booking lengths yet. Players can&apos;t book this court until you add them.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-1.5 empty:hidden">
           {schedule.durations.map((d) => (
             <Badge key={`${d.minutes}-${d.sport}`} variant="secondary">
               {d.label ? `${d.label} · ` : ""}
@@ -708,7 +727,15 @@ export function ScheduleCard({
         )}
       </div>
       {editing && (
-        <ScheduleDialog court={court} schedule={schedule} open onOpenChange={setEditing} />
+        <ScheduleDialog
+          court={court}
+          schedule={schedule}
+          open
+          startTab={editing}
+          onOpenChange={(open) => {
+            if (!open) setEditing(null);
+          }}
+        />
       )}
     </Widget>
   );

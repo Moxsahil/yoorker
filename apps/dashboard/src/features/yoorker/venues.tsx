@@ -8,6 +8,7 @@ import {
   MapPinIcon,
   PencilIcon,
   PlusIcon,
+  TriangleAlertIcon,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -62,6 +63,7 @@ import {
 import { DEV_NOTES } from "@/lib/dev-notes";
 
 import { LiveBadge, LoadDemoVenueButton, NoVenue } from "./common";
+import { useCourtSetup } from "./court-setup";
 import { VenueMap } from "./venue-map";
 import { VenuePhotos } from "./venue-photos";
 import { VenueDetailSkeleton, VenuesSkeleton } from "./page-skeletons";
@@ -87,7 +89,8 @@ function useCourts(venueId: string | undefined) {
   });
 }
 
-function BookingStatus({ active }: { active: boolean }) {
+function BookingStatus({ active, hidden }: { active: boolean; hidden: boolean }) {
+  if (active && hidden) return <StatusBadge tone="warning">Not visible to players</StatusBadge>;
   return (
     <StatusBadge tone={active ? "success" : "muted"}>
       {active ? "Taking bookings" : "Paused"}
@@ -108,6 +111,10 @@ export function VenuesPage() {
     })),
   });
   const manager = organisations.some((org) => org.role === "OWNER" || org.role === "MANAGER");
+  const setup = useCourtSetup(
+    courts.flatMap((q) => q.data ?? []),
+    manager,
+  );
   const totalCourts = courts.reduce((sum, q) => sum + (q.data?.length ?? 0), 0);
 
   if (loading) return <VenuesSkeleton />;
@@ -197,7 +204,10 @@ export function VenuesPage() {
                       <LandPlotIcon className="size-4" />
                       {list ? `${list.length} court${list.length === 1 ? "" : "s"}` : "…"}
                     </span>
-                    <BookingStatus active={venue.isActive} />
+                    <BookingStatus
+                      active={venue.isActive}
+                      hidden={Boolean(list) && setup.known && !setup.visible(venue.id)}
+                    />
                   </div>
                 </div>
               );
@@ -237,6 +247,8 @@ export function VenueDetailPage({ venueId }: { venueId: string }) {
   const { role, manager } = useRole(venue);
   useBreadcrumbLabel(venue?.name ?? null);
   const courts = useCourts(venue?.id);
+  const setup = useCourtSetup(courts.data ?? [], manager);
+  const choose = useVenueChoice((state) => state.choose);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [courtDialog, setCourtDialog] = useState<{
@@ -295,6 +307,8 @@ export function VenueDetailPage({ venueId }: { venueId: string }) {
 
   const link = `yoorker.com/${venue.slug}`;
   const list = courts.data ?? [];
+  const hidden = venue.isActive && courts.isSuccess && setup.known && !setup.visible(venue.id);
+  const needsHours = list.find((court) => setup.issues.get(court.id)?.label === "No opening hours");
 
   return (
     <div className="flex flex-col gap-6">
@@ -327,6 +341,32 @@ export function VenueDetailPage({ venueId }: { venueId: string }) {
           </>
         }
       />
+
+      {hidden && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm"
+        >
+          <TriangleAlertIcon className="size-4 shrink-0 text-warning" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <p className="font-medium">Not visible to players yet</p>
+            <p className="text-muted-foreground">
+              {list.length === 0
+                ? "Players only see venues with a court that's on and has opening hours. Add a court, then set its hours."
+                : "Players only see venues with at least one court that's on and has opening hours. No court here has both yet."}
+            </p>
+          </div>
+          {needsHours && (
+            <Link
+              href={`/availability?court=${needsHours.id}`}
+              onClick={() => choose(venue.id)}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              Set opening hours
+            </Link>
+          )}
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <VenueMap lat={venue.location.lat} lng={venue.location.lng} className="min-h-64" />
@@ -443,42 +483,57 @@ export function VenueDetailPage({ venueId }: { venueId: string }) {
                     </TableCell>
                   </TableRow>
                 )}
-                {list.map((court) => (
-                  <TableRow key={court.id} className="border-border/60 hover:bg-muted/40">
-                    <TableCell className="truncate font-medium">{court.name}</TableCell>
-                    <TableCell>
-                      <span className="flex flex-wrap gap-1">
-                        {court.sports.map((s) => (
-                          <Badge key={s} variant="secondary">
-                            {SPORT_LABEL[s]}
-                          </Badge>
-                        ))}
-                      </span>
-                    </TableCell>
-                    <TableCell>{SURFACE_LABEL[court.surface]}</TableCell>
-                    <TableCell className="tabular-nums">{court.capacity} players</TableCell>
-                    <TableCell>
-                      <Switch
-                        checked={court.isActive}
-                        disabled={!manager}
-                        onCheckedChange={() => toggleCourt(court)}
-                        aria-label={`${court.name} takes bookings`}
-                      />
-                    </TableCell>
-                    <TableCell className="text-end">
-                      {manager && (
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`Edit ${court.name}`}
-                          onClick={() => setCourtDialog({ open: true, court })}
-                        >
-                          <PencilIcon />
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {list.map((court) => {
+                  const issue = court.isActive ? setup.issues.get(court.id) : null;
+                  return (
+                    <TableRow key={court.id} className="border-border/60 hover:bg-muted/40">
+                      <TableCell className="font-medium">
+                        <span className="block truncate">{court.name}</span>
+                        {issue && (
+                          <Link
+                            href={`/availability?court=${court.id}`}
+                            onClick={() => choose(venue.id)}
+                            title={issue.text}
+                            className="text-xs font-normal text-warning-foreground hover:underline dark:text-warning"
+                          >
+                            {issue.label}
+                          </Link>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <span className="flex flex-wrap gap-1">
+                          {court.sports.map((s) => (
+                            <Badge key={s} variant="secondary">
+                              {SPORT_LABEL[s]}
+                            </Badge>
+                          ))}
+                        </span>
+                      </TableCell>
+                      <TableCell>{SURFACE_LABEL[court.surface]}</TableCell>
+                      <TableCell className="tabular-nums">{court.capacity} players</TableCell>
+                      <TableCell>
+                        <Switch
+                          checked={court.isActive}
+                          disabled={!manager}
+                          onCheckedChange={() => toggleCourt(court)}
+                          aria-label={`${court.name} takes bookings`}
+                        />
+                      </TableCell>
+                      <TableCell className="text-end">
+                        {manager && (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Edit ${court.name}`}
+                            onClick={() => setCourtDialog({ open: true, court })}
+                          >
+                            <PencilIcon />
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </div>
