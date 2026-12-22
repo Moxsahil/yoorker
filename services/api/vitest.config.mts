@@ -8,5 +8,6 @@ export default defineConfig({
     testTimeout: 30_000,
     // The first run pulls the PostGIS image.
     hookTimeout: 180_000,
+    globalSetup: ["./src/testing/postgres.ts"],
   },
 });
